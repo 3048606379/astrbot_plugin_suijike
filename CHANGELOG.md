@@ -15,7 +15,8 @@
 
 - 移除固定动机池和加权抽签，搭话方向完全由上下文决定。
 - 提示词模板新增 `{intent}`；旧变量 `{motive_instruction}` 保留为 `{intent}` 的别名。
-- 代码拆分为 `main.py` + `core/{prompts,text,scheduler,intent,sender}.py`，入口只保留生命周期、事件缓存、配置/状态与指令。
+- 插件更名为「随机刻主动回复」：包名 `astrbot_plugin_suijike`，插件 ID `Tenet/astrbot_plugin_suijike`，插件数据目录同步迁移。
+- 代码拆分为 `main.py` + `core/{prompts,text,scheduler,intent,sender}.py`，入口只保留生命周期、事件缓存与配置/状态。
 - 测试改为标准库 `unittest`，覆盖意图解析、截断、SKIP、相似度重试、记忆格式化、模板兼容、时段判断、会话名单、沉默/冷却/额度、配置优先级、状态持久化、生命周期与事件处理器（53 项）。
 
 ### 移除

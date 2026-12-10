@@ -15,7 +15,7 @@ class SchedulerMixin:
     """调度与门控：时段、沉默、冷却、额度、概率。"""
 
     async def _scheduler(self) -> None:
-        logger.info("[芙熙搭话] 调度器已启动。")
+        logger.info("[随机刻] 调度器已启动。")
         first_round = True
         while True:
             try:
@@ -31,7 +31,7 @@ class SchedulerMixin:
                         wait_h = random.uniform(low, high)
                     else:
                         wait_h = base
-                    logger.debug(f"[芙熙搭话] 本轮等待 {wait_h:.2f}h。")
+                    logger.debug(f"[随机刻] 本轮等待 {wait_h:.2f}h。")
                     await asyncio.sleep(wait_h * 3600)
 
                 if not self._cfg_bool("enabled", False):
@@ -42,18 +42,18 @@ class SchedulerMixin:
             except asyncio.CancelledError:
                 break
             except Exception as e:
-                logger.error(f"[芙熙搭话] 调度器出错: {e}")
+                logger.error(f"[随机刻] 调度器出错: {e}")
                 await asyncio.sleep(600)  # 出错后退避 10 分钟
 
     async def _run_round(self) -> None:
         now = datetime.now()
         if not self._in_time_window(now):
-            logger.debug(f"[芙熙搭话] 当前 {now.strftime('%H:%M')} 不在允许时段，跳过本轮。")
+            logger.debug(f"[随机刻] 当前 {now.strftime('%H:%M')} 不在允许时段，跳过本轮。")
             return
 
         sessions = list(self._last_events.keys())
         if not sessions:
-            logger.debug("[芙熙搭话] 暂无已缓存会话（哥哥发过消息后才会出现），跳过本轮。")
+            logger.debug("[随机刻] 暂无已缓存会话（哥哥发过消息后才会出现），跳过本轮。")
             return
 
         random.shuffle(sessions)
@@ -84,14 +84,14 @@ class SchedulerMixin:
                 triggered += 1
 
         if triggered:
-            logger.info(f"[芙熙搭话] 本轮触发 {triggered} 个会话。")
+            logger.info(f"[随机刻] 本轮触发 {triggered} 个会话。")
 
     def _in_time_window(self, now: datetime) -> bool:
         try:
             sh, sm = map(int, self._cfg_str("time_start", "09:00").split(":"))
             eh, em = map(int, self._cfg_str("time_end", "23:30").split(":"))
         except (ValueError, AttributeError):
-            logger.warning("[芙熙搭话] 时段格式错误（需 HH:MM），跳过。")
+            logger.warning("[随机刻] 时段格式错误（需 HH:MM），跳过。")
             return False
         now_min = now.hour * 60 + now.minute
         return (sh * 60 + sm) <= now_min <= (eh * 60 + em)
@@ -116,7 +116,7 @@ class SchedulerMixin:
         if (now.timestamp() - float(last_talk)) >= gap * 60:
             return True
         logger.debug(
-            f"[芙熙搭话] 跳过 {session_id}：距上次搭话不足 {gap} 分钟。"
+            f"[随机刻] 跳过 {session_id}：距上次搭话不足 {gap} 分钟。"
         )
         return False
 
@@ -137,7 +137,7 @@ class SchedulerMixin:
         if count < cap:
             return True
         logger.debug(
-            f"[芙熙搭话] 跳过 {session_id}：哥哥未回复已连续 {count} 次，"
+            f"[随机刻] 跳过 {session_id}：哥哥未回复已连续 {count} 次，"
             f"达到上限 {cap}。"
         )
         return False
@@ -193,7 +193,7 @@ class SchedulerMixin:
         allowance = max(1.0, share + carry)
         if periods[idx] + 1 > allowance + 1e-9:
             logger.debug(
-                f"[芙熙搭话] 跳过 {session_id}：{self._period_name(idx)}时段额度已用 "
+                f"[随机刻] 跳过 {session_id}：{self._period_name(idx)}时段额度已用 "
                 f"{periods[idx]}/{allowance:.2f}，给后续时段留额度。"
             )
             return False

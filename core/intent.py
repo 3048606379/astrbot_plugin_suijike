@@ -27,12 +27,12 @@ class IntentMixin:
             conv_mgr = self.context.conversation_manager
             cid = await conv_mgr.get_curr_conversation_id(session_id)
             if not cid:
-                logger.warning(f"[芙熙搭话] 读取上下文失败：{session_id} 当前没有 conversation_id")
+                logger.warning(f"[随机刻] 读取上下文失败：{session_id} 当前没有 conversation_id")
                 return "", 0, ""
             conversation = await conv_mgr.get_conversation(session_id, cid)
             raw_history = getattr(conversation, "history", None) if conversation else None
             if not raw_history:
-                logger.warning(f"[芙熙搭话] 读取上下文为空：{session_id} conv={cid}")
+                logger.warning(f"[随机刻] 读取上下文为空：{session_id} conv={cid}")
                 return "", 0, ""
             history = json.loads(raw_history)
             if not isinstance(history, list):
@@ -99,20 +99,21 @@ class IntentMixin:
             picked = picked[-max(2, max_messages):]
             if not picked:
                 logger.warning(
-                    f"[芙熙搭话] 读取上下文后无可用消息：{session_id} conv={cid} "
+                    f"[随机刻] 读取上下文后无可用消息：{session_id} conv={cid} "
                     f"total={len(history)} unanswered={bool(unanswered_text)}"
                 )
                 return "", 0, unanswered_text
             user_name = self._cfg_str("user_name", "哥哥")
-            lines = [f"{user_name if r == 'user' else '芙熙'}：{t}" for r, t in picked]
+            bot_name = self._cfg_str("bot_name", "芙熙")
+            lines = [f"{user_name if r == 'user' else bot_name}：{t}" for r, t in picked]
             logger.info(
-                f"[芙熙搭话] 读取上下文成功 | umo={session_id} | conv={cid} "
+                f"[随机刻] 读取上下文成功 | umo={session_id} | conv={cid} "
                 f"| history={len(history)} | 使用最近 {len(picked)} 条 "
                 f"| 未回复搭话={len(unanswered)} 条"
             )
             return "\n".join(lines), len(picked), unanswered_text
         except Exception as e:
-            logger.warning(f"[芙熙搭话] 读取最近对话失败（{session_id}）: {e}")
+            logger.warning(f"[随机刻] 读取最近对话失败（{session_id}）: {e}")
             return "", 0, ""
 
     @staticmethod
@@ -161,7 +162,7 @@ class IntentMixin:
                 pid = self._provider_id(prov)
                 names = self._provider_model_names(prov)
                 if any(wanted == n or wanted in n for n in names if n):
-                    logger.info(f"[芙熙搭话] 意图模型按名称匹配：{wanted} → {pid}")
+                    logger.info(f"[随机刻] 意图模型按名称匹配：{wanted} → {pid}")
                     return pid
             # 配置里没写模型名时，再调一次 provider 的模型列表接口
             for prov in providers:
@@ -171,14 +172,14 @@ class IntentMixin:
                 except Exception:
                     models = []
                 if any(wanted == str(m) or wanted in str(m) for m in (models or [])):
-                    logger.info(f"[芙熙搭话] 意图模型按接口匹配：{wanted} → {pid}")
+                    logger.info(f"[随机刻] 意图模型按接口匹配：{wanted} → {pid}")
                     return pid
             try:
                 if self.context.get_provider_by_id(wanted):
                     return wanted
             except Exception:
                 pass
-            logger.warning(f"[芙熙搭话] 找不到意图模型 {wanted!r}，回退到当前会话主模型。")
+            logger.warning(f"[随机刻] 找不到意图模型 {wanted!r}，回退到当前会话主模型。")
 
         try:
             pid = await self.context.get_current_chat_provider_id(umo=session_id)
@@ -218,7 +219,7 @@ class IntentMixin:
                 if engine is not None:
                     return engine
         except Exception as e:
-            logger.debug(f"[芙熙搭话] 查找 LivingMemory 引擎失败: {e}")
+            logger.debug(f"[随机刻] 查找 LivingMemory 引擎失败: {e}")
         return None
 
     async def _get_livingmemory_memories(
@@ -229,17 +230,17 @@ class IntentMixin:
             return []
         engine = self._get_livingmemory_memory_engine()
         if engine is None:
-            logger.debug("[芙熙搭话] 未找到 LivingMemory 引擎，意图阶段不使用记忆。")
+            logger.debug("[随机刻] 未找到 LivingMemory 引擎，意图阶段不使用记忆。")
             return []
         try:
             items = await asyncio.wait_for(
                 engine.get_session_memories(session_id, limit=limit), timeout=10
             )
         except asyncio.TimeoutError:
-            logger.warning(f"[芙熙搭话] 读取 LivingMemory 记忆超时（{session_id}）。")
+            logger.warning(f"[随机刻] 读取 LivingMemory 记忆超时（{session_id}）。")
             return []
         except Exception as e:
-            logger.warning(f"[芙熙搭话] 读取 LivingMemory 记忆失败: {e}")
+            logger.warning(f"[随机刻] 读取 LivingMemory 记忆失败: {e}")
             return []
 
         memories: List[str] = []
@@ -269,7 +270,7 @@ class IntentMixin:
             memories.append(f"- {f'[{day}] ' if day else ''}{text}")
             if len(memories) >= limit:
                 break
-        logger.info(f"[芙熙搭话] 意图记忆：{len(memories)}/{limit} 条 | umo={session_id}")
+        logger.info(f"[随机刻] 意图记忆：{len(memories)}/{limit} 条 | umo={session_id}")
         return memories
 
     def _last_intents_text(self, session_id: str, limit: int = 3) -> str:
@@ -351,7 +352,7 @@ class IntentMixin:
         """让导演模型给出本次意图。返回 (kind, intent)，kind 为 ok/skip/fail。"""
         provider_id = await self._resolve_intent_provider_id(session_id)
         if not provider_id:
-            logger.warning(f"[芙熙搭话] 没有可用的意图模型（{session_id}），本轮放弃。")
+            logger.warning(f"[随机刻] 没有可用的意图模型（{session_id}），本轮放弃。")
             return "fail", ""
 
         last_user_ts = self.state.get("last_user_ts", {}).get(session_id)
@@ -392,28 +393,28 @@ class IntentMixin:
                     timeout=timeout,
                 )
             except asyncio.TimeoutError:
-                logger.warning(f"[芙熙搭话] 意图生成超时（{timeout}s，{session_id}）。")
+                logger.warning(f"[随机刻] 意图生成超时（{timeout}s，{session_id}）。")
                 return "fail", ""
             except Exception as e:
-                logger.warning(f"[芙熙搭话] 意图生成失败（{session_id}）: {e}")
+                logger.warning(f"[随机刻] 意图生成失败（{session_id}）: {e}")
                 return "fail", ""
 
             raw = (getattr(resp, "completion_text", "") or "").strip() if resp else ""
             intent = self._parse_intent(raw)
             elapsed_ms = int((time.time() - started) * 1000)
             logger.info(
-                f"[芙熙搭话] 意图 | umo={session_id} | provider={provider_id} "
+                f"[随机刻] 意图 | umo={session_id} | provider={provider_id} "
                 f"| memories={len(memories)} | chars={len(intent)} | {elapsed_ms}ms "
                 f"| intent={intent or '（空）'}"
             )
-            logger.debug(f"[芙熙搭话] 导演材料:\n{material}\n--- 原始输出 ---\n{raw}")
+            logger.debug(f"[随机刻] 导演材料:\n{material}\n--- 原始输出 ---\n{raw}")
 
             if not intent:
                 retry_note = "上一次输出为空，请只输出一行具体意图。"
                 continue
             if intent.upper() == "SKIP":
                 if allow_skip:
-                    logger.info(f"[芙熙搭话] 导演判断本轮跳过（{session_id}）。")
+                    logger.info(f"[随机刻] 导演判断本轮跳过（{session_id}）。")
                     return "skip", ""
                 retry_note = "不要输出 SKIP，必须给一个具体的意图。"
                 continue
@@ -446,7 +447,7 @@ class IntentMixin:
             session_id, recent_dialog, unanswered_text, now
         )
         if intent_kind != "ok" or not intent:
-            logger.info(f"[芙熙搭话] 本轮没有可用意图（{intent_kind}），放弃搭话：{session_id}")
+            logger.info(f"[随机刻] 本轮没有可用意图（{intent_kind}），放弃搭话：{session_id}")
             return "", ""
 
         fmt_args = {
@@ -466,7 +467,7 @@ class IntentMixin:
         try:
             base = tpl.format(**fmt_args)
         except (KeyError, IndexError, ValueError) as e:
-            logger.warning(f"[芙熙搭话] 提示词模板格式化失败（{e}），使用内置默认模板。")
+            logger.warning(f"[随机刻] 提示词模板格式化失败（{e}），使用内置默认模板。")
             base = _DEFAULT_TALK_PROMPT.format(**fmt_args)
 
         # 最近对话只作背景，是否承接由意图决定，不再无条件要求“续最后话题”
@@ -503,8 +504,8 @@ class IntentMixin:
             ).format(time=talk_time, last_talk_text=last_talk_text)
 
         logger.info(
-            f"[芙熙搭话] 提示词构建完成 | umo={session_id} | recent={recent_count}条 "
+            f"[随机刻] 提示词构建完成 | umo={session_id} | recent={recent_count}条 "
             f"| unanswered={bool(unanswered_text)} | intent={intent} | prompt_len={len(base)}"
         )
-        logger.debug(f"[芙熙搭话] prompt 全文:\n{base}")
+        logger.debug(f"[随机刻] prompt 全文:\n{base}")
         return base, intent

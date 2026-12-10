@@ -58,13 +58,13 @@ class ParseIntentTests(unittest.TestCase):
 class SimilarityTests(unittest.TestCase):
     def test_same_is_one(self):
         self.assertEqual(
-            plugin_main.FuxiActiveChat._intent_similar("关心：问腰疼", "关心：问腰疼"),
+            plugin_main.SuijikeActiveReply._intent_similar("关心：问腰疼", "关心：问腰疼"),
             1.0,
         )
 
     def test_different_is_low(self):
         self.assertLess(
-            plugin_main.FuxiActiveChat._intent_similar(
+            plugin_main.SuijikeActiveReply._intent_similar(
                 "分享：刚泡了茶", "续聊：问他实验"
             ),
             0.6,

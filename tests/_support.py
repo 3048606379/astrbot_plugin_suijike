@@ -22,7 +22,7 @@ def _install_astrbot_stub() -> None:
 
     astrbot = types.ModuleType("astrbot")
     api = types.ModuleType("astrbot.api")
-    api.logger = logging.getLogger("fuxi-active-tests")
+    api.logger = logging.getLogger("suijike-active-tests")
 
     event = types.ModuleType("astrbot.api.event")
 
@@ -102,7 +102,7 @@ def _load_plugin_module():
     import types
 
     # 以包的形式加载，main.py 里的相对导入（.core.xxx）才能解析。
-    package_name = "fuxi_plugin_under_test"
+    package_name = "suijike_plugin_under_test"
     package = types.ModuleType(package_name)
     package.__path__ = [str(PLUGIN_DIR)]
     sys.modules[package_name] = package
@@ -121,7 +121,7 @@ plugin_main = _load_plugin_module()
 
 def make_plugin(**config):
     """绕过 Star.__init__ 构造一个只带逻辑所需字段的实例。"""
-    plugin = object.__new__(plugin_main.FuxiActiveChat)
+    plugin = object.__new__(plugin_main.SuijikeActiveReply)
     plugin.framework_config = dict(config)
     plugin.state = {}
     plugin.context = None

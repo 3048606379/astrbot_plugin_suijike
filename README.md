@@ -1,4 +1,4 @@
-# 随机刻主动回复（astrbot_plugin_fuxi_active）
+# 随机刻主动回复（astrbot_plugin_suijike）
 
 意图驱动的主动搭话插件：在允许时段内按「间隔 + 概率」巡检，命中后先由一个轻量模型担任**意图导演**，整理最近对话、长期记忆、时间和未回复消息，给出一个 30 字以内的意图；再把意图交给主会话模型，走 AstrBot 的完整消息管线生成并发送。
 
@@ -55,11 +55,11 @@
 
 ### 从插件市场安装
 
-在 AstrBot WebUI 的「插件市场」搜索本插件并安装（插件 ID：`Tenet/astrbot_plugin_fuxi_active`）。
+在 AstrBot WebUI 的「插件市场」搜索本插件并安装（插件 ID：`Tenet/astrbot_plugin_suijike`）。
 
 ### 手动安装
 
-把整个 `astrbot_plugin_fuxi_active/` 目录放到 AstrBot 的插件目录 `data/plugins/` 下，然后重启 AstrBot 或在管理面板重载插件。
+把整个 `astrbot_plugin_suijike/` 目录放到 AstrBot 的插件目录 `data/plugins/` 下，然后重启 AstrBot 或在管理面板重载插件。
 
 首次加载后建议把日志级别调到 `DEBUG`，方便观察调度器和意图生成行为。
 
@@ -115,7 +115,7 @@
 
 - 触发搭话时，**最近对话**和最多 `intent_memory_limit` 条 **LivingMemory 记忆**会发送给 `intent_provider_id` 指定的模型；留空时就是当前会话的主模型。介意的话把 `intent_memory_limit` 设为 0，或换成本地模型。
 - 最终消息仍走 AstrBot 正常的会话管线，受你现有的模型与隐私配置约束。
-- 运行时数据保存在 AstrBot 数据目录的 `plugin_data/astrbot_plugin_fuxi_active/state.json`（最后说话时间、上次搭话、每日计数、最近意图）。删除该文件即可重置状态。
+- 运行时数据保存在 AstrBot 数据目录的 `plugin_data/astrbot_plugin_suijike/state.json`（最后说话时间、上次搭话、每日计数、最近意图）。删除该文件即可重置状态。
 
 ---
 
@@ -142,7 +142,7 @@ python -m unittest discover -s tests -v
 ### 项目结构
 
 ```
-astrbot_plugin_fuxi_active/
+astrbot_plugin_suijike/
 ├── metadata.yaml        # 插件清单
 ├── main.py              # Star 入口：生命周期、事件缓存、配置/状态
 ├── core/

@@ -32,7 +32,7 @@ class TimeWindowTests(unittest.TestCase):
 
 class SessionMatchTests(unittest.TestCase):
     def test_matches_full_umo_suffix_and_prefix(self):
-        match = plugin_main.FuxiActiveChat._match_session
+        match = plugin_main.SuijikeActiveReply._match_session
         self.assertTrue(match(UMO, [UMO]))
         self.assertTrue(match(UMO, ["3048606379"]))
         self.assertTrue(match(UMO, ["芙熙（napcat）"]))
@@ -122,7 +122,7 @@ class QuotaTests(unittest.TestCase):
         self.assertEqual(entry["periods"], [2, 0, 0])
 
     def test_normalize_periods(self):
-        normalize = plugin_main.FuxiActiveChat._normalize_periods
+        normalize = plugin_main.SuijikeActiveReply._normalize_periods
         self.assertEqual(normalize(None), [0, 0, 0])
         self.assertEqual(normalize({"periods": [1, "2", 3]}), [1, 2, 3])
         self.assertEqual(normalize({"periods": [1]}), [0, 0, 0])
@@ -131,12 +131,12 @@ class QuotaTests(unittest.TestCase):
 class PlatformTests(unittest.TestCase):
     def test_supported(self):
         self.assertTrue(
-            plugin_main.FuxiActiveChat._platform_supports_proactive(UMO, "aiocqhttp")
+            plugin_main.SuijikeActiveReply._platform_supports_proactive(UMO, "aiocqhttp")
         )
 
     def test_weixin_unsupported(self):
         self.assertFalse(
-            plugin_main.FuxiActiveChat._platform_supports_proactive(
+            plugin_main.SuijikeActiveReply._platform_supports_proactive(
                 "weixin:x:y", "weixin_official_account"
             )
         )
@@ -149,7 +149,7 @@ class PlatformTests(unittest.TestCase):
             platform_meta = Meta
 
         self.assertEqual(
-            plugin_main.FuxiActiveChat._adapter_name(Event(), {}), "aiocqhttp"
+            plugin_main.SuijikeActiveReply._adapter_name(Event(), {}), "aiocqhttp"
         )
 
 

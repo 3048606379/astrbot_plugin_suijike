@@ -1,8 +1,8 @@
 # main.py
 """
-astrbot_plugin_fuxi_active —— 随机刻主动回复插件
+astrbot_plugin_suijike —— 随机刻主动回复插件
 
-让芙熙在允许时段内，按【固定间隔 + 概率】主动来找哥哥说话。独立实现，
+让机器人（默认人格「芙熙」）在允许时段内，按【固定间隔 + 概率】主动来找用户说话。独立实现，
 不依赖任何好感度 / 身体状态插件。
 
 设计要点
@@ -46,7 +46,7 @@ from .core.scheduler import SchedulerMixin
 from .core.sender import SenderMixin
 from .core.text import TextMixin
 
-PLUGIN_NAME = "astrbot_plugin_fuxi_active"
+PLUGIN_NAME = "astrbot_plugin_suijike"
 
 # 运行时状态文件的默认结构
 _DEFAULT_STATE: Dict[str, Any] = {
@@ -59,7 +59,7 @@ _DEFAULT_STATE: Dict[str, Any] = {
 
 
 
-class FuxiActiveChat(SchedulerMixin, IntentMixin, SenderMixin, TextMixin, Star):
+class SuijikeActiveReply(SchedulerMixin, IntentMixin, SenderMixin, TextMixin, Star):
     def __init__(self, context: Context, config: Optional[dict] = None):
         super().__init__(context)
         self.context = context
@@ -77,7 +77,7 @@ class FuxiActiveChat(SchedulerMixin, IntentMixin, SenderMixin, TextMixin, Star):
         self._task: Optional[asyncio.Task] = None
 
         logger.info(
-            f"[芙熙搭话] 插件加载 | 启用={self._cfg_bool('enabled', False)} "
+            f"[随机刻] 插件加载 | 启用={self._cfg_bool('enabled', False)} "
             f"| 时段 {self._cfg_str('time_start', '09:00')}-{self._cfg_str('time_end', '23:30')} "
             f"| 间隔 {self._cfg_float('interval_hours', 2.0)}h±{self._cfg_float('interval_float_hours', 0.5)}h "
             f"| 概率 {self._cfg_int('probability', 15)}% "
@@ -102,7 +102,7 @@ class FuxiActiveChat(SchedulerMixin, IntentMixin, SenderMixin, TextMixin, Star):
                 pass
         self._task = None
         self._save_state(force=True)
-        logger.info("[芙熙搭话] 调度器已停止。")
+        logger.info("[随机刻] 调度器已停止。")
 
     # ==================================================================
     # 路径 / 配置 / 状态
@@ -130,7 +130,7 @@ class FuxiActiveChat(SchedulerMixin, IntentMixin, SenderMixin, TextMixin, Star):
                         val = raw.get(key)
                         state[key] = val if isinstance(val, type(default)) else default
         except Exception as e:
-            logger.warning(f"[芙熙搭话] 读取 state.json 失败，使用默认状态: {e}")
+            logger.warning(f"[随机刻] 读取 state.json 失败，使用默认状态: {e}")
         return state
 
     def _save_state(self, force: bool = False) -> None:
@@ -144,7 +144,7 @@ class FuxiActiveChat(SchedulerMixin, IntentMixin, SenderMixin, TextMixin, Star):
                 json.dumps(self.state, ensure_ascii=False, indent=2), "utf-8"
             )
         except Exception as e:
-            logger.warning(f"[芙熙搭话] 写入 state.json 失败: {e}")
+            logger.warning(f"[随机刻] 写入 state.json 失败: {e}")
 
     def _cfg(self, key: str, default: Any = None) -> Any:
         """框架配置 > 代码默认（插件已不再写入运行时覆盖）。"""
@@ -183,7 +183,7 @@ class FuxiActiveChat(SchedulerMixin, IntentMixin, SenderMixin, TextMixin, Star):
     async def _on_message(self, event: AstrMessageEvent) -> None:
         try:
             # 跳过自己合成的搭话事件，避免覆盖真实事件 / 误记哥哥时间
-            if event.get_extra("_fuxi_active_synthetic"):
+            if event.get_extra("_suijike_active_synthetic"):
                 return
 
             session_id = event.unified_msg_origin
@@ -204,23 +204,23 @@ class FuxiActiveChat(SchedulerMixin, IntentMixin, SenderMixin, TextMixin, Star):
             self.state.setdefault("unanswered_count", {})[session_id] = 0
             self._save_state()
         except Exception as e:
-            logger.debug(f"[芙熙搭话] 缓存消息事件失败: {e}")
+            logger.debug(f"[随机刻] 缓存消息事件失败: {e}")
 
     @filter.on_llm_request()
     async def _tune_active_chat_request(self, event: AstrMessageEvent, req: ProviderRequest) -> None:
         """搭话合成事件：清空工具表（可用配置项 disable_tools 关闭）。
 
-        搭话只需要芙熙说一句话，不需要任何函数工具。而本机注册了几十个工具
+        搭话只需要机器人说一句话，不需要任何函数工具。而本机注册了几十个工具
         （irmia_devkit + 内置 + TTS 等，实测 76 个），其 schema 每次请求都随
         tools 字段发一遍，白占几万 token、拖慢首字、还会让模型跑偏去调
         astrbot_execute_shell。这里直接置空，工具量表从请求里消失。
         """
-        if not event.get_extra("_fuxi_active_synthetic"):
+        if not event.get_extra("_suijike_active_synthetic"):
             return
         if not self._cfg_bool("disable_tools", True):
             return
         try:
             req.func_tool = None
         except Exception as e:
-            logger.debug(f"[芙熙搭话] 清空工具表失败: {e}")
+            logger.debug(f"[随机刻] 清空工具表失败: {e}")
 

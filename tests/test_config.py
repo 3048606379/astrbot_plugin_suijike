@@ -86,7 +86,7 @@ class IntentHistoryTextTests(unittest.TestCase):
 
 class StructureTests(unittest.TestCase):
     def test_mro_contains_all_mixins(self):
-        names = [c.__name__ for c in plugin_main.FuxiActiveChat.__mro__]
+        names = [c.__name__ for c in plugin_main.SuijikeActiveReply.__mro__]
         for expected in (
             "SchedulerMixin",
             "IntentMixin",
@@ -98,11 +98,11 @@ class StructureTests(unittest.TestCase):
 
     def test_decorated_handlers_stay_on_entry_class(self):
         for name in ("_on_message", "_tune_active_chat_request"):
-            self.assertTrue(hasattr(plugin_main.FuxiActiveChat, name))
+            self.assertTrue(hasattr(plugin_main.SuijikeActiveReply, name))
 
     def test_chat_command_was_removed(self):
-        self.assertFalse(hasattr(plugin_main.FuxiActiveChat, "cmd_talk"))
-        self.assertFalse(hasattr(plugin_main.FuxiActiveChat, "_status_text"))
+        self.assertFalse(hasattr(plugin_main.SuijikeActiveReply, "cmd_talk"))
+        self.assertFalse(hasattr(plugin_main.SuijikeActiveReply, "_status_text"))
 
 
 class LifecycleTests(unittest.IsolatedAsyncioTestCase):
@@ -110,7 +110,7 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
         import asyncio
 
         with tempfile.TemporaryDirectory() as tmp:
-            plugin = plugin_main.FuxiActiveChat.__new__(plugin_main.FuxiActiveChat)
+            plugin = plugin_main.SuijikeActiveReply.__new__(plugin_main.SuijikeActiveReply)
             plugin._resolve_data_dir = lambda: Path(tmp)
             plugin.__init__(context=None, config={})
             self.assertIsNotNone(plugin._task)
@@ -149,7 +149,7 @@ class EventHandlerTests(unittest.IsolatedAsyncioTestCase):
             unified_msg_origin = UMO
 
             def get_extra(self, key, default=None):
-                return True if key == "_fuxi_active_synthetic" else default
+                return True if key == "_suijike_active_synthetic" else default
 
         await plugin._on_message(FakeEvent())
         self.assertEqual(plugin._last_events, {})
@@ -165,7 +165,7 @@ class EventHandlerTests(unittest.IsolatedAsyncioTestCase):
                 self.synthetic = synthetic
 
             def get_extra(self, key, default=None):
-                return self.synthetic if key == "_fuxi_active_synthetic" else default
+                return self.synthetic if key == "_suijike_active_synthetic" else default
 
         req = Req()
         await plugin._tune_active_chat_request(FakeEvent(True), req)

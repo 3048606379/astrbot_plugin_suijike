@@ -27,7 +27,7 @@ class SenderMixin:
         adapter = self._adapter_name(last_event, platform_info)
 
         if not self._platform_supports_proactive(session_id, adapter):
-            logger.warning(f"[芙熙搭话] 平台不支持主动消息，跳过 {session_id}。")
+            logger.warning(f"[随机刻] 平台不支持主动消息，跳过 {session_id}。")
             return False
 
         # 有模板事件、且适配器类型兼容（未知时也尝试）→ 合成事件走完整管线
@@ -39,17 +39,17 @@ class SenderMixin:
                 synth = self._make_synthetic_event(session_id, prompt, last_event, platform_info)
                 self.context.get_event_queue().put_nowait(synth)
                 logger.info(
-                    f"[芙熙搭话] 触发（合成事件管线）→ {session_id} "
+                    f"[随机刻] 触发（合成事件管线）→ {session_id} "
                     f"| adapter={adapter or '未知'} | intent={intent}"
                 )
                 self._record_talk(session_id, intent)
                 return True
             except Exception as e:
-                logger.warning(f"[芙熙搭话] 合成事件失败，回退直接发送: {e}")
+                logger.warning(f"[随机刻] 合成事件失败，回退直接发送: {e}")
 
         # 回退：直接调 LLM + 发送
         logger.warning(
-            f"[芙熙搭话] 回退直接发送（无模板事件或适配器不兼容）→ {session_id} "
+            f"[随机刻] 回退直接发送（无模板事件或适配器不兼容）→ {session_id} "
             f"| adapter={adapter or '未知'} | intent={intent}"
         )
         ok = await self._send_direct(session_id, prompt)
@@ -116,7 +116,7 @@ class SenderMixin:
             sess_part = _parts[2] if len(_parts) >= 3 else session_id
 
         msg.session_id = sess_part
-        msg.message_id = f"fuxi_active_{int(time.time())}"
+        msg.message_id = f"suijike_active_{int(time.time())}"
         msg.sender = MessageMember(user_id=target_uid or sess_part, nickname=target_uid or sess_part)
         msg.message = [Plain(text=prompt)]
         msg.message_str = prompt
@@ -134,7 +134,7 @@ class SenderMixin:
         event.is_at_or_wake_command = True   # 强制当作需要回复
         # 注意语义是反的：这个字段表示“禁止默认 LLM 请求”，False = 允许触发。
         event.call_llm = False
-        event.set_extra("_fuxi_active_synthetic", True)
+        event.set_extra("_suijike_active_synthetic", True)
         # [Fix 2026-10-29] 合成事件是基类 AstrMessageEvent，其 send() 只做埋点、
         # 不会真正发送。分段插件只直发前 N-1 段，最后一段交回框架，
         # 因此最后一段会静默丢失。这里补一个基于 context.send_message 的发送实现。
@@ -158,7 +158,7 @@ class SenderMixin:
                 prov = await self.context.get_using_provider_async(session_id)
                 provider_id = self._provider_id(prov) if prov else None
             if not provider_id:
-                logger.warning(f"[芙熙搭话] 会话 {session_id} 无可用 LLM provider，跳过。")
+                logger.warning(f"[随机刻] 会话 {session_id} 无可用 LLM provider，跳过。")
                 return False
 
             sys_prompt = await self._get_persona_prompt(session_id)
@@ -172,15 +172,15 @@ class SenderMixin:
             )
             text = (resp.completion_text or "").strip() if resp else ""
             if not text:
-                logger.warning(f"[芙熙搭话] LLM 未生成内容（{session_id}）。")
+                logger.warning(f"[随机刻] LLM 未生成内容（{session_id}）。")
                 return False
 
             await self._send_segmented(session_id, text)
             await self._write_history(session_id, prompt, text)
-            logger.info(f"[芙熙搭话] 触发（直接发送）→ {session_id} | {len(text)} 字")
+            logger.info(f"[随机刻] 触发（直接发送）→ {session_id} | {len(text)} 字")
             return True
         except Exception as e:
-            logger.error(f"[芙熙搭话] 直接发送失败（{session_id}）: {e}")
+            logger.error(f"[随机刻] 直接发送失败（{session_id}）: {e}")
             return False
 
     async def _get_persona_prompt(self, session_id: str) -> str:
@@ -191,7 +191,7 @@ class SenderMixin:
                 if isinstance(persona, dict):
                     return persona.get("prompt", "") or ""
         except Exception as e:
-            logger.debug(f"[芙熙搭话] 获取 persona 失败: {e}")
+            logger.debug(f"[随机刻] 获取 persona 失败: {e}")
         return ""
 
     async def _get_history_contexts(self, session_id: str) -> list:
@@ -213,7 +213,7 @@ class SenderMixin:
             history = history[-40:]  # 最多 20 轮
             return bind_checkpoint_messages(history)
         except Exception as e:
-            logger.debug(f"[芙熙搭话] 读取历史失败，将不带上下文: {e}")
+            logger.debug(f"[随机刻] 读取历史失败，将不带上下文: {e}")
             return []
 
     async def _send_segmented(self, session_id: str, text: str) -> None:
@@ -225,11 +225,11 @@ class SenderMixin:
             try:
                 await self.context.send_message(session_id, MessageChain().message(seg))
             except Exception as e:
-                logger.warning(f"[芙熙搭话] 发送失败: {e}")
+                logger.warning(f"[随机刻] 发送失败: {e}")
             await asyncio.sleep(min(0.4 + len(seg) * 0.08, 2.5))
 
     async def _write_history(self, session_id: str, prompt: str, reply: str) -> None:
-        """把搭话写进对话历史，让芙熙后续能记得自己找过哥哥。"""
+        """把搭话写进对话历史，让机器人后续能记得自己找过用户。"""
         try:
             conv_mgr = self.context.conversation_manager
             cid = await conv_mgr.get_curr_conversation_id(session_id)
@@ -244,4 +244,4 @@ class SenderMixin:
             asst_msg = {"role": "assistant", "content": [{"type": "text", "text": reply}]}
             await conv_mgr.add_message_pair(cid=cid, user_message=user_msg, assistant_message=asst_msg)
         except Exception as e:
-            logger.debug(f"[芙熙搭话] 写入历史失败: {e}")
+            logger.debug(f"[随机刻] 写入历史失败: {e}")
