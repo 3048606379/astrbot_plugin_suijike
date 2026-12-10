@@ -1,11 +1,24 @@
-# 芙熙主动搭话插件（astrbot_plugin_fuxi_active）
+# 芙熙主动搭话（astrbot_plugin_fuxi_active）
 
-给芙熙用的「主动搭话」插件：在允许时段内，按**固定间隔 + 概率**巡检，命中就让芙熙主动来找哥哥说话。
-**独立实现**，不依赖任何好感度 / 身体状态插件。
+意图驱动的主动搭话插件：在允许时段内按「间隔 + 概率」巡检，命中后先由一个轻量模型担任**意图导演**，整理最近对话、长期记忆、时间和未回复消息，给出一个 30 字以内的意图；再把意图交给主会话模型，走 AstrBot 的完整消息管线生成并发送。
+
+插件默认面向「芙熙」人格，但 `bot_name`、`user_name`、`llm_prompt`、`intent_prompt` 都可以改，用于其他人格。
 
 ---
 
-## 一、它怎么工作
+## 一、特性
+
+- **意图驱动**：不再从固定动机池里抽签，每次由导演模型结合上下文给出具体方向。
+- **可参考 LivingMemory**：如果已安装并启用 [LivingMemory](https://github.com/lxfight-s-Astrbot-Plugins/astrbot_plugin_livingmemory)，会读取当前会话最近 N 条记忆作为导演材料；没有也能正常工作。
+- **完整管线**：在 `aiocqhttp` 下通过合成事件走 AstrBot 的完整流程，人格、记忆召回、分段回复、其他插件的 `on_llm_request` 都会生效。
+- **防打扰**：允许时段、沉默门槛、两次搭话冷却、未回复连发上限、每日上限、早/中/晚额度均衡。
+- **防复读**：记录最近意图，相似度过高会重试或跳过；提示词里也会带上未回复的主动消息。
+- **可观测**：`/搭话 状态` 和 `/搭话 意图 预览` 可以直接查看运行状态与本次意图。
+- **数据持久化**：计数、冷却、最近意图等写入插件数据目录的 `state.json`，不写插件自身目录。
+
+---
+
+## 二、它是怎么工作的
 
 ```
 后台调度器（asyncio）
@@ -14,113 +27,166 @@
 允许时段内？ ──否──▶ 跳过
   │是
   ▼
-遍历「已知会话」（哥哥发过消息的会话）
+遍历「已知会话」（用户发过消息的会话）
   │  ① 会话未被黑名单命中 / 命中白名单
   │  ② 沉默时长 ≥ min_silence_minutes
-  │  ③ 未达每日上限
-  │  ④ 概率命中（probability%）
+  │  ③ 距上次搭话 ≥ min_talk_interval_minutes
+  │  ④ 未达未回复连发上限 / 每日上限 / 时段额度
+  │  ⑤ 概率命中（probability%）
+  ▼
+组装导演材料：最近对话 + LivingMemory 最近 N 条记忆 + 时间 + 未回复消息 + 最近意图
+  ▼
+意图导演（intent_provider_id，留空则用当前会话主模型）→ ≤30 字意图，或 SKIP
+  │  SKIP / 失败 ──▶ 本轮放弃（不回退固定模板）
   ▼
 生成搭话提示词 → 发送
-  ├─ 有缓存事件（绝大多数情况，QQ）→ 合成事件进【完整九阶段管线】：
-  │    persona、分段、其它插件的 on_llm_request 全部生效
-  └─ 无缓存事件（如刚重启、哥哥还没说话）→ 直接调 LLM 生成 + 自行分段发送
+  ├─ 有缓存事件（aiocqhttp 等）→ 合成事件进完整管线：
+  │    persona、LivingMemory 召回、分段、其它插件钩子全部生效
+  └─ 无缓存事件（如刚重启、用户还没说话）→ 直接调 LLM 生成 + 自行分段发送
 ```
 
-- **每个会话每轮最多触发一次**，不会一轮连发。
-- 搭话内容由芙熙的人设 + 当前时间 + 距上次说话的时长共同生成，不自带好感度数值。
-- 支持发送的服务器/时段/概率/沉默门槛/每日上限都可在 WebUI 或聊天指令里改。
+- 每个会话每轮最多触发一次。
+- 搭话内容由意图导演 + 人格 + 最近上下文共同决定。
+- 意图失败或跳过时不发消息，也不消耗每日额度。
 
 ---
 
-## 二、安装
+## 三、安装
 
-把整个 `astrbot_plugin_fuxi_active/` 目录放到 AstrBot 的插件目录：
+### 从插件市场安装
 
-```
-# 服务器（Docker 部署，数据目录 bind-mount 到宿主机 /root/astrbot/data）
-/root/astrbot/data/plugins/astrbot_plugin_fuxi_active/
-```
+在 AstrBot WebUI 的「插件市场」搜索本插件并安装（插件 ID：`Tenet/astrbot_plugin_fuxi_active`）。
 
-然后重启 AstrBot 或在管理面板重载插件。首次加载后建议把日志级别调到 `DEBUG`，方便观察调度器行为。
+### 手动安装
+
+把整个 `astrbot_plugin_fuxi_active/` 目录放到 AstrBot 的插件目录 `data/plugins/` 下，然后重启 AstrBot 或在管理面板重载插件。
+
+首次加载后建议把日志级别调到 `DEBUG`，方便观察调度器和意图生成行为。
+
+### 依赖
+
+- AstrBot `>=4.24,<5`
+- 可选：[LivingMemory](https://github.com/lxfight-s-Astrbot-Plugins/astrbot_plugin_livingmemory)，用于给意图导演提供长期记忆；未安装时自动降级。
+- 推荐平台：`aiocqhttp`（QQ / NapCat）。其他平台会走直接发送兜底，见「已知边界」。
 
 ---
 
-## 三、配置（WebUI）
+## 四、配置
 
-管理面板 → 插件管理 → 本插件详情 → 配置。关键项：
+管理面板 → 插件管理 → 本插件详情 → 配置。
 
 | 配置项 | 默认 | 说明 |
 | --- | --- | --- |
 | `enabled` | 关 | 总开关。默认关，配好再开。 |
-| `time_start` / `time_end` | `09:00` / `23:30` | 允许搭话时段（服务器本地时间，HH:MM）。 |
-| `interval_hours` | `2.0` | 巡检基准间隔。 |
-| `interval_float_hours` | `0.5` | 间隔浮动，让搭话时间不规律。0 = 固定。 |
+| `time_start` / `time_end` | `09:00` / `23:30` | 允许搭话时段（服务器本地时间，HH:MM）。开始必须早于结束，不支持跨天。 |
+| `interval_hours` | `2.0` | 巡检基准间隔（小时）。 |
+| `interval_float_hours` | `0.5` | 间隔浮动；0 = 固定间隔。 |
 | `probability` | `15` | 每轮每会话的触发概率（%）。 |
-| `min_silence_minutes` | `30` | 哥哥刚说话不久就不打扰。0 = 不限。 |
+| `min_silence_minutes` | `30` | 用户刚说过话时，至少沉默这么久才打扰。0 = 不限。 |
+| `min_talk_interval_minutes` | `120` | 两次主动搭话之间的最小冷却。0 = 不限。 |
+| `max_unanswered` | `2` | 用户一直没回时，最多连续搭话几次。0 = 不限。 |
+| `period_balance` | 开 | 把每日额度均摊到早/中/晚三段，前面没用完的额度顺延。 |
+| `nsfw_filter` | 开 | 折叠/遮蔽注入提示词历史里的敏感内容。 |
 | `max_per_day` | `3` | 每个会话每日上限。0 = 不限。 |
-| `max_sessions_per_round` | `1` | 每轮最多搭话会话数。一对一保持 1。 |
-| `allowed_sessions` / `blocked_sessions` | 空 | 会话白/黑名单，支持完整 UMO、纯尾缀（如 QQ 号）、平台前缀。黑名单优先。 |
+| `max_sessions_per_round` | `1` | 每轮最多对几个会话搭话。一对一保持 1。 |
+| `allowed_sessions` | 空 | 搭话白名单；支持完整 UMO、纯尾缀（如 QQ 号）、平台前缀。 |
+| `blocked_sessions` | 空 | 搭话黑名单；优先于白名单。 |
+| `disable_tools` | 开 | 搭话请求时清空函数工具表，省 token、防止模型跑偏。 |
+| `intent_provider_id` | 空 | 意图导演使用的模型。留空 = 当前会话主模型；可填 provider id 或模型名（如 `deepseek/deepseek-flash`），插件会读取 AstrBot 的模型列表来匹配。 |
+| `intent_memory_limit` | `20` | 导演参考的 LivingMemory 最近记忆条数。0 = 不读记忆。 |
+| `intent_context_messages` | `12` | 导演参考的最近对话条数（旧话题超过 3 小时自动减半）。 |
+| `intent_max_chars` | `30` | 意图最大字数，超出截到最近标点。 |
+| `intent_timeout_seconds` | `25` | 意图生成超时；超时/失败本轮放弃。 |
+| `intent_allow_skip` | 开 | 允许导演在“没什么可说”时输出 `SKIP`。 |
+| `intent_prompt` | 内置 | 导演提示词，可用 `{max_chars}`；材料由插件自动附加。 |
 | `user_name` | `哥哥` | 提示词里 `{user_name}` 的替换值。 |
-| `llm_prompt` | 内置模板 | 搭话提示词模板，可用变量见下。 |
+| `bot_name` | `芙熙` | 提示词里 `{bot_name}` 的替换值；换人格时改这里。 |
+| `llm_prompt` | 内置 | 搭话提示词模板，可用变量见下。 |
 
-提示词模板变量：`{current_time}` `{weekday}` `{time_of_day}` `{last_interaction_ago}` `{user_name}`。
+### 提示词模板变量
 
-> 模板里刻意列了芙熙人设中的 5 种主动出现动机（想他 / 分享日常 / 续话题 / 按时间关心 / 猜他在做什么），
-> 让每次搭话的口吻有变化，不机械。
+`{current_time}` `{weekday}` `{time_of_day}` `{last_interaction_ago}` `{user_name}` `{bot_name}` `{recent_dialog}` `{intent}`
+
+旧变量 `{motive_instruction}` 仍可用，等同于 `{intent}`。
 
 ---
 
-## 四、聊天指令
+## 五、聊天指令
 
-所有指令仅 **Bot 管理员** 可用。运行时修改会写入插件数据目录的 `state.json`，覆盖 WebUI 配置并即时生效（`interval_hours` 下次巡检生效）。
+所有指令仅 **Bot 管理员** 可用。运行时修改优先写回框架配置；不支持时写入插件数据目录的 `state.json` 覆盖值。
 
 | 指令 | 作用 |
 | --- | --- |
-| `/搭话` 或 `/搭话 状态` | 查看当前开关、时段、间隔、概率、今日已用次数、上次搭话时间 |
+| `/搭话` 或 `/搭话 状态` | 查看开关、时段、间隔、概率、额度、意图模型、最近意图等 |
 | `/搭话 开` / `/搭话 关` | 开 / 关主动搭话 |
-| `/搭话 现在` | 立即对当前会话手动触发一次搭话（绕过时段/沉默/概率，便于测试） |
+| `/搭话 现在` | 立即对当前会话触发一次（绕过时段/沉默/概率，便于测试） |
+| `/搭话 意图` | 查看意图导演的模型、记忆条数、字数上限、最近意图 |
+| `/搭话 意图 预览` | 只生成并显示本次意图，不发送 |
 | `/搭话 概率 20` | 设置每轮触发概率（0-100） |
-| `/搭话 间隔 1.5` | 设置巡检基准间隔（小时，支持小数） |
+| `/搭话 间隔 1.5` | 设置巡检基准间隔（小时） |
 | `/搭话 时段 09:00 23:30` | 设置允许时段 |
-| `/搭话 沉默 30` | 设置最少沉默时长（分钟，0=不限） |
-| `/搭话 上限 3` | 设置每日上限（0=不限） |
+| `/搭话 沉默 30` | 设置最少沉默时长（分钟） |
+| `/搭话 上限 3` | 设置每日上限 |
+| `/搭话 冷却 120` | 设置两次搭话的最小间隔（分钟） |
+| `/搭话 连发 2` | 设置未回复时的连续搭话上限 |
+| `/搭话 均衡 开\|关` | 开关早/中/晚额度均衡 |
 
 别名：`/主动搭话`、`/芙熙搭话`。
 
 ---
 
-## 五、芙熙人格怎么接
+## 六、隐私与数据
 
-这个插件**不碰** system prompt，也不注入状态数据。它只负责「什么时候发、发一句话、让芙熙自己说」。
-所以：
-
-- 芙熙的人设继续放在 AstrBot 的**人格（persona）**里（即你的 A 层 system prompt）。
-- 你现有的行为层 / 状态插件继续走它自己的 `on_llm_request`。走合成事件管线时它照样生效；
-  只有「回退到直接发送」那条路不会触发 `on_llm_request`（极少发生，通常只在刚重启后哥哥还没说话时）。
-- 想改搭话口吻，改 `llm_prompt` 即可，不用动人设。
+- 触发搭话时，**最近对话**和最多 `intent_memory_limit` 条 **LivingMemory 记忆**会发送给 `intent_provider_id` 指定的模型；留空时就是当前会话的主模型。介意的话把 `intent_memory_limit` 设为 0，或换成本地模型。
+- 最终消息仍走 AstrBot 正常的会话管线，受你现有的模型与隐私配置约束。
+- 运行时数据保存在 AstrBot 数据目录的 `plugin_data/astrbot_plugin_fuxi_active/state.json`（最后说话时间、上次搭话、每日计数、最近意图、指令覆盖值）。删除该文件即可重置状态。
 
 ---
 
-## 六、已知边界
+## 七、已知边界
 
-- **平台**：依赖平台适配器的「主动消息」能力。`weixin_official_account`（微信公众号）不支持，会被跳过。
-  QQ（`aiocqhttp` / NapCat）走完整管线，效果最好。
-- **重启后**：`_last_events` 与 `_platform_cache` 是内存缓存，重启后清空；
-  哥哥再发任意一条消息即恢复。在恢复前，已知会话可走「直接发送」兜底（若有会话记录）。
-- **时段不支持跨天**：`time_start` 必须早于 `time_end`（如需 22:00–06:00 的跨夜时段，当前版本不支持）。
-- **一对一私聊**：芙熙是私聊人格，`max_sessions_per_round` 保持 1 即可。
+- **平台**：依赖平台适配器的主动消息能力。`weixin_official_account` 不支持，会被跳过；只有 `aiocqhttp`（或适配器未知）会走合成事件的完整管线，其他平台走直接发送兜底。
+- **重启后**：事件缓存是内存数据，重启后清空；用户再发一条消息即恢复。
+- **时段不支持跨天**：`time_start` 必须早于 `time_end`。
+- **意图失败即放弃**：导演超时、不可用或输出为空时，本轮不发消息，也不会退回固定模板。
+- **LivingMemory 未加载时**：导演只依据对话和时间生成意图，不报错。
+- **内部 API 依赖**：合成事件使用了 AstrBot 的部分内部结构，锁定 `astrbot_version` 上限；升级 AstrBot 后请先测试 `/搭话 现在`。
+- **一对一会话**：插件面向私聊人格，`max_sessions_per_round` 保持 1 即可。
 
 ---
 
-## 七、文件结构
+## 八、开发与测试
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+测试覆盖意图解析、超长截断、SKIP、相似度重试、记忆格式化、模板兼容、时段判断、会话名单、沉默/冷却/额度、配置优先级、状态持久化、生命周期与事件处理器。没有完整 AstrBot 环境时，测试会安装一个最小的 `astrbot` 桩。
+
+### 项目结构
 
 ```
 astrbot_plugin_fuxi_active/
 ├── metadata.yaml        # 插件清单
-├── main.py              # 全部逻辑
+├── main.py              # Star 入口：生命周期、事件缓存、配置/状态、指令
+├── core/
+│   ├── prompts.py       # 提示词、主动消息标记、敏感内容常量
+│   ├── text.py          # 时间/文本清洗/分段工具
+│   ├── scheduler.py     # 调度与门控（时段、沉默、冷却、额度、概率）
+│   ├── intent.py        # 意图导演：材料、模型选择、生成、解析、防复读
+│   └── sender.py        # 合成事件、直接发送、分段、写入历史
 ├── _conf_schema.json    # WebUI 配置 schema
-└── README.md
+├── CHANGELOG.md
+├── README.md
+└── tests/
+    ├── _support.py
+    ├── test_intent.py
+    ├── test_scheduler.py
+    └── test_config.py
 ```
 
-运行时数据：`<data>/plugin_data/astrbot_plugin_fuxi_active/state.json`
-（记录哥哥最后说话时间、上次搭话时间、每日计数、指令覆盖值）
+---
+
+## 九、License
+
+[AGPL-3.0](LICENSE)

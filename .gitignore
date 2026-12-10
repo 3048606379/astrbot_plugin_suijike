@@ -3,6 +3,9 @@ __pycache__/
 *.py[codz]
 *$py.class
 
+# 从插件目录启动 AstrBot 测试时可能生成的运行时目录
+/data/
+
 # C extensions
 *.so
 

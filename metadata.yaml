@@ -1,8 +1,19 @@
 name: astrbot_plugin_fuxi_active
 display_name: 芙熙主动搭话
 author: Tenet
-version: v1.0.0
-desc: "芙熙专属主动搭话插件：在允许时段内，按固定间隔 + 概率主动来找哥哥说话，内容由芙熙人设自然生成。独立实现，不依赖好感度/状态插件。"
-description: "芙熙专属主动搭话插件：在允许时段内，按固定间隔 + 概率主动来找哥哥说话，内容由芙熙人设自然生成。独立实现，不依赖好感度/状态插件。"
+version: "1.1.0"
+desc: "意图驱动的主动搭话插件：在允许时段内按间隔和概率巡检，先由意图导演整理最近对话与长期记忆，再经完整消息管线生成消息，并可参考 LivingMemory 的近期记忆。"
+short_desc: "意图驱动的主动搭话，支持 LivingMemory 记忆参考。"
 repo: https://github.com/3048606379/astrbot_plugin_fuxi_active
-astrbot_version: ">=4.24"
+category: ai_context
+tags:
+  - proactive
+  - 主动回复
+  - 主动搭话
+  - livingmemory
+  - intent
+support_platforms:
+  - aiocqhttp
+astrbot_version: ">=4.24,<5"
+links:
+  issues: https://github.com/3048606379/astrbot_plugin_fuxi_active/issues

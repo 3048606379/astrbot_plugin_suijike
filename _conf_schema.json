@@ -41,6 +41,30 @@
     "default": 30,
     "hint": "哥哥刚说过话、还没过这么久就不打扰。0 = 不限制（可能刚聊完又来）。"
   },
+  "min_talk_interval_minutes": {
+    "description": "两次主动搭话之间的最小间隔（分钟）",
+    "type": "int",
+    "default": 120,
+    "hint": "防止短时间内连续触发。0 = 不限制。建议 90~180 分钟。"
+  },
+  "max_unanswered": {
+    "description": "哥哥未回复时最多连续搭话次数",
+    "type": "int",
+    "default": 2,
+    "hint": "哥哥一直没回时，最多连续主动几次；哥哥回复任意消息后计数清零。0 = 不限制。"
+  },
+  "period_balance": {
+    "description": "早/中/晚时段额度均衡",
+    "type": "bool",
+    "default": true,
+    "hint": "开启后把每日上限额按早/中/晚三段分配，前面没用完的额度可顺延到后面的时段，避免早上把全天额度用完。"
+  },
+  "nsfw_filter": {
+    "description": "历史露骨内容折叠",
+    "type": "bool",
+    "default": true,
+    "hint": "开启后，注入搭话提示词的历史消息中的敏感词会被遮蔽；超过 2 小时的露骨长段会折叠为占位符，避免反复送审报错。"
+  },
   "max_per_day": {
     "description": "每个会话每日搭话上限",
     "type": "int",
@@ -57,13 +81,15 @@
     "description": "搭话会话白名单",
     "type": "list",
     "default": [],
-    "hint": "留空 = 全部允许。可填完整 UMO（如 aiocqhttp:FriendMessage:123456）、纯尾缀（如 QQ 号 123456）或平台前缀。黑名单优先。"
+    "hint": "留空 = 全部允许。可填完整 UMO（如 aiocqhttp:FriendMessage:123456）、纯尾缀（如 QQ 号 123456）或平台前缀。黑名单优先。",
+    "_special": "umo"
   },
   "blocked_sessions": {
     "description": "搭话会话黑名单",
     "type": "list",
     "default": [],
-    "hint": "命中的会话不参与主动搭话。"
+    "hint": "命中的会话不参与主动搭话。",
+    "_special": "umo"
   },
   "disable_tools": {
     "description": "搭话时禁用工具调用",
@@ -71,16 +97,65 @@
     "default": true,
     "hint": "开启后，主动搭话的请求里会清空函数工具表（func_tool），避免几十个工具 schema 白占 token、拖慢首字、并防止模型跑偏去调开发工具。搭话只需说一句话，通常保持开启。"
   },
+  "intent_provider_id": {
+    "description": "意图导演使用的模型",
+    "type": "string",
+    "default": "",
+    "_special": "select_provider",
+    "hint": "留空 = 当前会话主模型。下拉列表来自 AstrBot 已启用的对话模型提供商，也可以直接填模型名片段（如 deepseek-flash）。"
+  },
+  "intent_memory_limit": {
+    "description": "导演参考的 LivingMemory 记忆条数",
+    "type": "int",
+    "default": 20,
+    "hint": "从 LivingMemory 读取该会话最近 N 条记忆，只发给导演模型，不塞进主模型提示词。0 = 不读记忆。"
+  },
+  "intent_context_messages": {
+    "description": "导演参考的最近对话条数",
+    "type": "int",
+    "default": 12,
+    "hint": "旧话题超过 3 小时会自动减半。"
+  },
+  "intent_max_chars": {
+    "description": "意图最大字数",
+    "type": "int",
+    "default": 30,
+    "hint": "导演输出的意图超过这个长度会被截断到最近的标点。"
+  },
+  "intent_timeout_seconds": {
+    "description": "意图生成超时（秒）",
+    "type": "int",
+    "default": 25,
+    "hint": "超时或失败时本轮放弃搭话，不会退回固定模板。"
+  },
+  "intent_allow_skip": {
+    "description": "允许导演跳过本轮",
+    "type": "bool",
+    "default": true,
+    "hint": "开启后，导演判断现在没什么自然话题时输出 SKIP，本轮不发消息，也不消耗每日额度。"
+  },
+  "intent_prompt": {
+    "description": "意图导演提示词",
+    "type": "text",
+    "default": "你是{bot_name}的“主动消息导演”。你只决定这一次主动开口的意图，不写正文。\n根据下方材料，输出一行不超过 {max_chars} 个汉字的意图，格式：主题：具体想做什么。\n规则：\n- 必须具体：点出由头或抓手（他在聊什么、记忆里有什么、现在是什么时间），不要写“关心一下”“聊聊天”这种空话。\n- 不要用“吃了吗/睡了吗/在干嘛”这类万能问法。\n- 不要编造材料里没有的事实；记忆只作背景，优先最近对话，不要硬提旧事。\n- 如果现在确实没有自然的话题，只输出：SKIP\n- 不要输出引号、序号、解释、表情。\n主题可用：续聊 / 分享 / 关心 / 撒娇 / 好奇。",
+    "hint": "可用变量：{max_chars} {bot_name}。材料（时间、最近对话、记忆、未回复消息、最近意图）由插件自动附在后面。"
+  },
   "user_name": {
-    "description": "对哥哥的称呼",
+    "description": "对用户的称呼",
     "type": "string",
     "default": "哥哥",
-    "hint": "会替换提示词里的 {user_name}。芙熙默认叫『哥哥』。"
+    "hint": "会替换提示词里的 {user_name}。默认叫『哥哥』。"
+  },
+  "bot_name": {
+    "description": "机器人自己的名字",
+    "type": "string",
+    "default": "芙熙",
+    "hint": "会替换提示词里的 {bot_name}。默认『芙熙』，换人格时改这里。"
   },
   "llm_prompt": {
     "description": "搭话提示词模板",
     "type": "text",
-    "default": "【系统指令 · 主动搭话】现在时间是 {current_time}（{weekday}，{time_of_day}），距离{user_name}上次说话已经过去 {last_interaction_ago}。请你以芙熙的身份，主动给{user_name}发一条消息，就像忽然想起他、想找他说话那样。可任选一种动机（不要说明你选了哪种）：纯粹想他了（最简短）；分享你自己生活里的具体小事（刚做了什么、看到什么、天气、游戏、花）；顺着你们最近聊过的话题续一句；按当前时间关心他（饭点、深夜、天气）；猜他此刻在做什么（只能推测，不能说『我看到』）。要求：自然、口语化，符合你平时发消息的语气和长度（日常一到两句），不要用任何标签、格式或旁白，不要让{user_name}察觉到这是系统让你发的。",
-    "hint": "可用变量：{current_time} {weekday} {time_of_day} {last_interaction_ago} {user_name}。"
+    "default": "【系统指令 · 主动搭话】现在时间是 {current_time}（{weekday}，{time_of_day}），距离{user_name}上次说话已经过去 {last_interaction_ago}。请你以{bot_name}的身份，主动给{user_name}发一条消息。\n这次的方向（由你最近的状态和记忆整理而来）：\n{intent}\n把这个方向化成你自己的话，不要照抄，也不要解释这个方向。\n不要用“吃了吗/睡了吗/在干嘛”这类万能问法开头，除非方向里明确就是要关心或猜测。\n要求：自然、口语化，符合你平时发消息的语气和长度（日常一到两句），不要用任何标签、格式或旁白，不要让{user_name}察觉到这是系统让你发的。",
+    "hint": "可用变量：{current_time} {weekday} {time_of_day} {last_interaction_ago} {user_name} {bot_name} {recent_dialog} {intent}。旧变量 {motive_instruction} 仍可用，等同于 {intent}。"
   }
 }
