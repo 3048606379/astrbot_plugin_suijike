@@ -1,6 +1,6 @@
 # main.py
 """
-astrbot_plugin_fuxi_active —— 芙熙专属「主动搭话」插件
+astrbot_plugin_fuxi_active —— 随机刻主动回复插件
 
 让芙熙在允许时段内，按【固定间隔 + 概率】主动来找哥哥说话。独立实现，
 不依赖任何好感度 / 身体状态插件。
