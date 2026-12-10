@@ -10,7 +10,6 @@
 - **防复读**：记录最近 6 次意图，相似度过高时重试一次，仍重复则跳过。
 - **新配置**：`intent_provider_id`、`intent_memory_limit`、`intent_context_messages`、`intent_max_chars`、`intent_timeout_seconds`、`intent_allow_skip`、`intent_prompt`、`bot_name`。
 - **WebUI 选择器**：`intent_provider_id` 使用 AstrBot 的对话模型选择器，`allowed_sessions` / `blocked_sessions` 使用会话（UMO）选择器，无需手抄 ID。
-- **新指令**：`/搭话 意图`、`/搭话 意图 预览`。
 
 ### 变更
 
@@ -18,6 +17,10 @@
 - 提示词模板新增 `{intent}`；旧变量 `{motive_instruction}` 保留为 `{intent}` 的别名。
 - 代码拆分为 `main.py` + `core/{prompts,text,scheduler,intent,sender}.py`，入口只保留生命周期、事件缓存、配置/状态与指令。
 - 测试改为标准库 `unittest`，覆盖意图解析、截断、SKIP、相似度重试、记忆格式化、模板兼容、时段判断、会话名单、沉默/冷却/额度、配置优先级、状态持久化、生命周期与事件处理器（53 项）。
+
+### 移除
+
+- 移除插件注册的全部聊天指令（`/搭话`、`/主动搭话`、`/芙熙搭话`）及 `state.json` 运行时覆盖机制。所有配置统一在 WebUI 修改；旧 `overrides` 字段会被忽略。
 
 ### 修复
 

@@ -123,8 +123,7 @@ def make_plugin(**config):
     """绕过 Star.__init__ 构造一个只带逻辑所需字段的实例。"""
     plugin = object.__new__(plugin_main.FuxiActiveChat)
     plugin.framework_config = dict(config)
-    plugin.state = {"overrides": {}}
+    plugin.state = {}
     plugin.context = None
     plugin._last_save = 0.0
-    plugin._can_persist_config = False
     return plugin

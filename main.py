@@ -22,8 +22,8 @@ astrbot_plugin_fuxi_active —— 芙熙专属「主动搭话」插件
      事件队列，走【完整九阶段管线】：persona、分段、其它插件的 on_llm_request 全部生效。
    - 无缓存事件（如机器人重启后、哥哥还没发过消息）→ 直接调 `context.llm_generate`
      生成，再自行分段发送。
-5. 配置：`_conf_schema.json` 提供默认值；聊天指令 `/搭话 ...` 写入运行时覆盖
-   （存于插件数据目录的 state.json），二者都可调，无需重启。
+5. 配置：全部通过 `_conf_schema.json` 在 WebUI 调整；插件不注册聊天指令，
+   `state.json` 只保存运行状态（时间戳、计数、最近意图）。
 
 作者：Tenet
 """
@@ -33,7 +33,6 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -56,7 +55,6 @@ _DEFAULT_STATE: Dict[str, Any] = {
     "daily_count": {},    # {session_id: {"date": "YYYY-MM-DD", "count": n, "periods": [早,中,晚]}}
     "last_intents": {},   # {session_id: ["续聊：...", ...]} 最近生成的主动意图
     "unanswered_count": {},  # {session_id: n} 哥哥未回复时连续主动搭话次数
-    "overrides": {},      # {config_key: value}  聊天指令写入的运行时覆盖
 }
 
 
@@ -66,7 +64,6 @@ class FuxiActiveChat(SchedulerMixin, IntentMixin, SenderMixin, TextMixin, Star):
         super().__init__(context)
         self.context = context
         self.framework_config: Dict[str, Any] = config or {}
-        self._can_persist_config = hasattr(self.framework_config, "save_config")
 
         # ---- 数据目录与状态文件 ----
         self.data_dir = self._resolve_data_dir()
@@ -150,10 +147,7 @@ class FuxiActiveChat(SchedulerMixin, IntentMixin, SenderMixin, TextMixin, Star):
             logger.warning(f"[芙熙搭话] 写入 state.json 失败: {e}")
 
     def _cfg(self, key: str, default: Any = None) -> Any:
-        """运行时覆盖 > 框架配置 > 代码默认。"""
-        ov = self.state.get("overrides", {})
-        if key in ov and ov[key] is not None:
-            return ov[key]
+        """框架配置 > 代码默认（插件已不再写入运行时覆盖）。"""
         if key in self.framework_config and self.framework_config[key] is not None:
             return self.framework_config[key]
         return default
@@ -181,22 +175,6 @@ class FuxiActiveChat(SchedulerMixin, IntentMixin, SenderMixin, TextMixin, Star):
     def _cfg_str(self, key: str, default: str) -> str:
         val = self._cfg(key, default)
         return str(val) if val is not None else default
-
-    def _set_override(self, key: str, value: Any) -> None:
-        """写入运行时配置。
-
-        优先写回框架配置并落盘（这样 WebUI 与指令共用同一份配置，不会互相遮挡）；
-        若当前环境不支持 `save_config()`，则退化为写入本地 state.json 的 overrides。
-        """
-        if self._can_persist_config:
-            try:
-                self.framework_config[key] = value
-                self.framework_config.save_config()
-                return
-            except Exception as e:
-                logger.warning(f"[芙熙搭话] 写回框架配置失败，改用本地覆盖: {e}")
-        self.state.setdefault("overrides", {})[key] = value
-        self._save_state(force=True)
 
     # ==================================================================
     # 事件缓存：为合成搭话事件提供模板
@@ -246,224 +224,3 @@ class FuxiActiveChat(SchedulerMixin, IntentMixin, SenderMixin, TextMixin, Star):
         except Exception as e:
             logger.debug(f"[芙熙搭话] 清空工具表失败: {e}")
 
-    # ==================================================================
-    # 聊天指令
-    # ==================================================================
-    def _is_admin(self, event: AstrMessageEvent) -> bool:
-        try:
-            cfg = self.context.get_config() or {}
-            admins = [str(a) for a in (cfg.get("admins_id", []) or [])]
-            if str(event.get_sender_id()) in admins:
-                return True
-        except Exception:
-            pass
-        try:
-            return bool(event.is_admin())
-        except Exception:
-            return False
-
-    @filter.command("搭话", alias={"主动搭话", "芙熙搭话"})
-    async def cmd_talk(self, event: AstrMessageEvent, action: str = "", arg1: str = "", arg2: str = ""):
-        """主动搭话指令：/搭话 [状态|开|关|现在|意图 预览|概率 N|间隔 H|时段 HH:MM HH:MM|沉默 N|上限 N]"""
-        if not self._is_admin(event):
-            yield event.plain_result("这个指令只给哥哥用哦～")
-            return
-
-        action = (action or "").strip()
-
-        if action in ("", "帮助", "help", "状态", "status"):
-            yield event.plain_result(self._status_text(event.unified_msg_origin))
-            return
-
-        if action in ("开", "开启", "on", "启用"):
-            self._set_override("enabled", True)
-            yield event.plain_result("好，芙熙会主动来找你了。")
-            return
-
-        if action in ("关", "关闭", "off", "停用"):
-            self._set_override("enabled", False)
-            yield event.plain_result("嗯，那芙熙先不主动打扰你了。")
-            return
-
-        if action in ("现在", "now", "立即"):
-            # 先用当前命令事件刷新缓存：即便插件刚重载、缓存为空，也能走合成事件管线
-            sid = event.unified_msg_origin
-            self._last_events[sid] = event
-            plat = sid.split(":")[0] if ":" in sid else sid
-            if hasattr(event, "platform_meta"):
-                self._platform_cache.setdefault(plat, {
-                    "platform_meta": getattr(event, "platform_meta", None),
-                    "self_id": getattr(getattr(event, "message_obj", None), "self_id", "") or "",
-                })
-            ok = await self._do_talk(sid, template_event=event)
-            if ok:
-                yield event.plain_result("（好啦，已经找过你了）")
-            else:
-                yield event.plain_result("这次没发出去，看看日志吧。")
-            return
-
-        if action in ("意图", "intent"):
-            sub = (arg1 or "").strip()
-            if sub in ("预览", "preview", "试试"):
-                _, intent = await self._build_prompt(event.unified_msg_origin)
-                if intent:
-                    yield event.plain_result(f"【意图预览】{intent}")
-                else:
-                    yield event.plain_result("这次没生成出意图（可能是 SKIP 或模型不可用），看日志吧。")
-                return
-            yield event.plain_result(
-                "【意图导演】\n"
-                f"模型：{self._cfg_str('intent_provider_id', '') or '当前会话主模型'}\n"
-                f"记忆条数：{self._cfg_int('intent_memory_limit', 20)}\n"
-                f"最大字数：{self._cfg_int('intent_max_chars', 30)}\n"
-                f"允许跳过：{'是' if self._cfg_bool('intent_allow_skip', True) else '否'}\n"
-                f"最近意图：{self._last_intents_text(event.unified_msg_origin)}\n"
-                "用法：/搭话 意图 预览"
-            )
-            return
-
-        if action in ("概率", "probability"):
-            try:
-                n = int(arg1)
-            except (TypeError, ValueError):
-                yield event.plain_result("用法：/搭话 概率 15（0-100）")
-                return
-            n = max(0, min(100, n))
-            self._set_override("probability", n)
-            yield event.plain_result(f"每轮触发概率调成 {n}% 了。")
-            return
-
-        if action in ("间隔", "interval"):
-            try:
-                h = float(arg1)
-            except (TypeError, ValueError):
-                yield event.plain_result("用法：/搭话 间隔 2（小时，可用小数）")
-                return
-            h = max(0.1, h)
-            self._set_override("interval_hours", h)
-            yield event.plain_result(f"巡检间隔调成 {h} 小时了（下次巡检生效）。")
-            return
-
-        if action == "时段":
-            if not self._valid_hm(arg1) or not self._valid_hm(arg2):
-                yield event.plain_result("用法：/搭话 时段 09:00 23:30")
-                return
-            self._set_override("time_start", arg1)
-            self._set_override("time_end", arg2)
-            yield event.plain_result(f"允许搭话时段调成 {arg1}–{arg2} 了。")
-            return
-
-        if action in ("沉默", "silence"):
-            try:
-                m = int(arg1)
-            except (TypeError, ValueError):
-                yield event.plain_result("用法：/搭话 沉默 30（分钟，0=不限制）")
-                return
-            self._set_override("min_silence_minutes", max(0, m))
-            yield event.plain_result(f"最少沉默时长调成 {max(0, m)} 分钟了。")
-            return
-
-        if action in ("上限", "cap"):
-            try:
-                m = int(arg1)
-            except (TypeError, ValueError):
-                yield event.plain_result("用法：/搭话 上限 3（0=不限制）")
-                return
-            self._set_override("max_per_day", max(0, m))
-            yield event.plain_result(f"每日上限调成 {max(0, m)} 次了。")
-            return
-
-        if action in ("冷却", "最小间隔", "gap"):
-            try:
-                m = int(arg1)
-            except (TypeError, ValueError):
-                yield event.plain_result("用法：/搭话 冷却 120（分钟，0=不限制）")
-                return
-            m = max(0, m)
-            self._set_override("min_talk_interval_minutes", m)
-            yield event.plain_result(f"两次主动搭话的最小间隔调成 {m} 分钟了。")
-            return
-
-        if action in ("连发", "未回复", "unanswered"):
-            try:
-                m = int(arg1)
-            except (TypeError, ValueError):
-                yield event.plain_result("用法：/搭话 连发 2（0=不限制）")
-                return
-            m = max(0, m)
-            self._set_override("max_unanswered", m)
-            yield event.plain_result(f"哥哥未回复时的连续搭话上限调成 {m} 次了。")
-            return
-
-        if action in ("均衡", "时段均衡", "balance"):
-            v = (arg1 or "").strip().lower()
-            if v in ("开", "开启", "on", "启用", "1", "true"):
-                self._set_override("period_balance", True)
-                yield event.plain_result("早/中/晚时段额度均衡已开启。")
-                return
-            if v in ("关", "关闭", "off", "停用", "0", "false"):
-                self._set_override("period_balance", False)
-                yield event.plain_result("早/中/晚时段额度均衡已关闭。")
-                return
-            yield event.plain_result("用法：/搭话 均衡 开|关")
-            return
-
-        yield event.plain_result("没听懂的指令，发 /搭话 看帮助～")
-
-    @staticmethod
-    def _valid_hm(s: str) -> bool:
-        try:
-            h, m = map(int, str(s).split(":"))
-            return 0 <= h <= 23 and 0 <= m <= 59
-        except (ValueError, AttributeError):
-            return False
-
-    def _status_text(self, session_id: str) -> str:
-        en = "开" if self._cfg_bool("enabled", False) else "关"
-        now = datetime.now()
-        today = now.strftime("%Y-%m-%d")
-        entry = self.state.get("daily_count", {}).get(session_id, {})
-        used = entry.get("count", 0) if entry.get("date") == today else 0
-        periods = (
-            self._normalize_periods(entry)
-            if entry.get("date") == today
-            else [0, 0, 0]
-        )
-        period_idx = self._period_index(now)
-        last_talk = self.state.get("last_talk_ts", {}).get(session_id)
-        last_talk_str = (
-            datetime.fromtimestamp(last_talk).strftime("%m-%d %H:%M")
-            if last_talk
-            else "还没搭过"
-        )
-        gap = self._cfg_int("min_talk_interval_minutes", 120)
-        gap_str = f"{gap} 分钟" if gap > 0 else "不限"
-        max_unanswered = self._cfg_int("max_unanswered", 2)
-        unanswered = int(self.state.get("unanswered_count", {}).get(session_id, 0))
-        unanswered_str = (
-            f"{unanswered}/{max_unanswered}" if max_unanswered > 0 else f"{unanswered}/不限"
-        )
-        last_intents = self._last_intents_text(session_id)
-        intent_model = self._cfg_str("intent_provider_id", "") or "当前会话主模型"
-        return (
-            "【芙熙搭话 · 状态】\n"
-            f"开关：{en}\n"
-            f"允许时段：{self._cfg_str('time_start', '09:00')} – {self._cfg_str('time_end', '23:30')}\n"
-            f"巡检间隔：{self._cfg_float('interval_hours', 2.0)}h ± {self._cfg_float('interval_float_hours', 0.5)}h\n"
-            f"触发概率：{self._cfg_int('probability', 15)}%\n"
-            f"最少沉默：{self._cfg_int('min_silence_minutes', 30)} 分钟\n"
-            f"最小搭话间隔：{gap_str}\n"
-            f"未回复连发：{unanswered_str}\n"
-            f"每日上限：{self._cfg_int('max_per_day', 3)}（今日已用 {used}）\n"
-            f"时段均衡：{'开' if self._cfg_bool('period_balance', True) else '关'}"
-            f"（早 {periods[0]} / 中 {periods[1]} / 晚 {periods[2]}，当前{self._period_name(period_idx)}段）\n"
-            f"意图模型：{intent_model}（记忆 {self._cfg_int('intent_memory_limit', 20)} 条 / "
-            f"上限 {self._cfg_int('intent_max_chars', 30)} 字 / "
-            f"跳过 {'允许' if self._cfg_bool('intent_allow_skip', True) else '禁止'}）\n"
-            f"最近意图：{last_intents}\n"
-            f"敏感内容折叠：{'开' if self._cfg_bool('nsfw_filter', True) else '关'}\n"
-            f"搭话禁用工具：{'开' if self._cfg_bool('disable_tools', True) else '关'}\n"
-            f"上次搭话：{last_talk_str}\n"
-            "指令：/搭话 开|关|现在|意图 预览|概率 N|间隔 H|时段 HH:MM HH:MM|沉默 N|上限 N"
-            "|冷却 N|连发 N|均衡 开|关"
-        )

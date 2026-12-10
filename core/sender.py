@@ -15,9 +15,8 @@ class SenderMixin:
     async def _do_talk(self, session_id: str, template_event: Optional[AstrMessageEvent] = None) -> bool:
         """对指定会话执行一次搭话。返回是否成功发出。
 
-        template_event：可选的真实事件。手动 /搭话 现在 时把当前命令事件传进来，
-        当事件缓存为空（例如插件刚重载、哥哥还没发过消息）时用作合成模板，
-        避免误落到绕过框架管线的"直接发送"。
+        template_event：可选的真实事件。调度器缓存为空（例如插件刚重载、
+        用户还没发过消息）时用作合成模板，避免误落到绕过框架管线的“直接发送”。
         """
         prompt, intent = await self._build_prompt(session_id)
         if not prompt or not intent:
