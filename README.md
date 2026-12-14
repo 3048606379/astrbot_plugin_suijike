@@ -51,27 +51,7 @@
 
 ---
 
-## 三、安装
-
-### 从插件市场安装
-
-在 AstrBot WebUI 的「插件市场」搜索本插件并安装（插件 ID：`Tenet/astrbot_plugin_suijike`）。
-
-### 手动安装
-
-把整个 `astrbot_plugin_suijike/` 目录放到 AstrBot 的插件目录 `data/plugins/` 下，然后重启 AstrBot 或在管理面板重载插件。
-
-首次加载后建议把日志级别调到 `DEBUG`，方便观察调度器和意图生成行为。
-
-### 依赖
-
-- AstrBot `>=4.24,<5`（LivingMemory 记忆服务需要 AstrBot `>=4.30.4`）
-- 可选：[LivingMemory](https://github.com/lxfight-s-Astrbot-Plugins/astrbot_plugin_livingmemory) `>=2.17.0`，用于给意图导演提供长期记忆；需要在 LivingMemory 里为本插件创建授权（见下），未安装或未授权时自动降级。
-- 推荐平台：`aiocqhttp`（QQ / NapCat）。其他平台会走直接发送兜底，见「已知边界」。
-
----
-
-## 四、配置
+## 三、配置
 
 管理面板 → 插件管理 → 本插件详情 → 配置。
 
@@ -115,13 +95,15 @@
 
 授权无效、过期或会话/人格不匹配时，插件只记录警告并跳过记忆，不影响搭话本身。
 
-### 提示词模板变量`{current_time}` `{weekday}` `{time_of_day}` `{last_interaction_ago}` `{user_name}` `{bot_name}` `{recent_dialog}` `{intent}`
+### 提示词模板变量
+
+`{current_time}` `{weekday}` `{time_of_day}` `{last_interaction_ago}` `{user_name}` `{bot_name}` `{recent_dialog}` `{intent}`
 
 旧变量 `{motive_instruction}` 仍可用，等同于 `{intent}`。
 
 ---
 
-## 五、隐私与数据
+## 四、隐私与数据
 
 - 触发搭话时，**最近对话**和最多 `intent_memory_limit` 条 **LivingMemory 记忆**会发送给 `intent_provider_id` 指定的模型；留空时就是当前会话的主模型。介意的话把 `intent_memory_limit` 设为 0，或换成本地模型。
 - 最终消息仍走 AstrBot 正常的会话管线，受你现有的模型与隐私配置约束。
@@ -129,7 +111,7 @@
 
 ---
 
-## 六、已知边界
+## 五、已知边界
 
 - **平台**：依赖平台适配器的主动消息能力。`weixin_official_account` 不支持，会被跳过；只有 `aiocqhttp`（或适配器未知）会走合成事件的完整管线，其他平台走直接发送兜底。
 - **重启后**：事件缓存是内存数据，重启后清空；用户再发一条消息即恢复。
@@ -142,7 +124,7 @@
 
 ---
 
-## 七、开发与测试
+## 六、开发与测试
 
 ```bash
 python -m unittest discover -s tests -v
@@ -174,6 +156,6 @@ astrbot_plugin_suijike/
 
 ---
 
-## 八、License
+## 七、License
 
 [AGPL-3.0](LICENSE)
