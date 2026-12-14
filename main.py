@@ -77,8 +77,9 @@ class SuijikeActiveReply(SchedulerMixin, IntentMixin, SenderMixin, TextMixin, St
         self._next_tick: Dict[str, float] = {}  # 每会话下一次随机刻时间（内存，重启重抽）
 
         logger.info(
-            f"[随机刻] 插件加载 | 启用={self._cfg_bool('enabled', False)} "
-            f"| 时段 {self._cfg_str('time_start', '09:00')}-{self._cfg_str('time_end', '23:30')} "
+            f"[随机刻] 插件加载 | 时段={self._cfg_str('time_mode', 'all_day')} "
+            f"({self._cfg_str('time_start', '00:00')}-{self._cfg_str('time_end', '23:59')}) "
+            f"| 模式 {self._cfg_str('scheduler_mode', 'poisson')} "
             f"| 间隔 {self._cfg_float('interval_hours', 2.0)}h±{self._cfg_float('interval_float_hours', 0.5)}h "
             f"| 概率 {self._cfg_int('probability', 15)}% "
             f"| 冷却 {self._cfg_int('min_talk_interval_minutes', 120)}min "

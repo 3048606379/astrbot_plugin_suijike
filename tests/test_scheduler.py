@@ -12,19 +12,25 @@ UMO = "aiocqhttp:FriendMessage:123456789"
 
 
 class TimeWindowTests(unittest.TestCase):
+    def test_default_is_all_day(self):
+        plugin = make_plugin()
+        self.assertTrue(plugin._in_time_window(datetime(2026, 12, 10, 3, 0)))
+        self.assertTrue(plugin._in_time_window(datetime(2026, 12, 10, 23, 59)))
+        self.assertEqual(plugin._time_window_minutes(), (0, 24 * 60))
+
     def test_inside_and_outside(self):
-        plugin = make_plugin(time_start="09:00", time_end="23:30")
+        plugin = make_plugin(time_mode="custom", time_start="09:00", time_end="23:30")
         self.assertTrue(plugin._in_time_window(datetime(2026, 12, 10, 9, 0)))
         self.assertTrue(plugin._in_time_window(datetime(2026, 12, 10, 23, 29)))
         self.assertFalse(plugin._in_time_window(datetime(2026, 12, 10, 23, 31)))
         self.assertFalse(plugin._in_time_window(datetime(2026, 12, 10, 8, 59)))
 
     def test_invalid_format(self):
-        plugin = make_plugin(time_start="bad", time_end="23:30")
+        plugin = make_plugin(time_mode="custom", time_start="bad", time_end="23:30")
         self.assertFalse(plugin._in_time_window(datetime(2026, 12, 10, 12, 0)))
 
     def test_period_index_splits_window(self):
-        plugin = make_plugin(time_start="09:00", time_end="21:00")
+        plugin = make_plugin(time_mode="custom", time_start="09:00", time_end="21:00")
         self.assertEqual(plugin._period_index(datetime(2026, 12, 10, 9, 0)), 0)
         self.assertEqual(plugin._period_index(datetime(2026, 12, 10, 15, 0)), 1)
         self.assertEqual(plugin._period_index(datetime(2026, 12, 10, 20, 59)), 2)
@@ -86,6 +92,7 @@ class QuotaTests(unittest.TestCase):
         self.plugin = make_plugin(
             max_per_day=3,
             period_balance=True,
+            time_mode="custom",
             time_start="09:00",
             time_end="21:00",
         )
@@ -231,12 +238,12 @@ class MeanWaitTests(unittest.TestCase):
 
 class WindowStartTests(unittest.TestCase):
     def test_before_start(self):
-        plugin = make_plugin(time_start="09:00", time_end="23:00")
+        plugin = make_plugin(time_mode="custom", time_start="09:00", time_end="23:00")
         wait = plugin._seconds_until_window_start(datetime(2026, 12, 10, 8, 0))
         self.assertAlmostEqual(wait, 3600, delta=1)
 
     def test_after_end_rolls_to_tomorrow(self):
-        plugin = make_plugin(time_start="09:00", time_end="23:00")
+        plugin = make_plugin(time_mode="custom", time_start="09:00", time_end="23:00")
         wait = plugin._seconds_until_window_start(datetime(2026, 12, 10, 23, 30))
         self.assertAlmostEqual(wait, 9.5 * 3600, delta=1)
 

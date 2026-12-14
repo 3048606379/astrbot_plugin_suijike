@@ -32,9 +32,6 @@ class SchedulerMixin:
                 if first_round:
                     await asyncio.sleep(60)  # 启动后 1 分钟先跑一轮，便于验证
                     first_round = False
-                if not self._cfg_bool("enabled", False):
-                    await asyncio.sleep(60)
-                    continue
                 if self._scheduler_mode() == "poisson":
                     await self._poisson_step()
                 else:
@@ -265,14 +262,13 @@ class SchedulerMixin:
             logger.info(f"[随机刻] 本轮触发 {triggered} 个会话。")
 
     def _in_time_window(self, now: datetime) -> bool:
-        try:
-            sh, sm = map(int, self._cfg_str("time_start", "09:00").split(":"))
-            eh, em = map(int, self._cfg_str("time_end", "23:30").split(":"))
-        except (ValueError, AttributeError):
+        window = self._time_window_minutes()
+        if not window:
             logger.warning("[随机刻] 时段格式错误（需 HH:MM），跳过。")
             return False
+        start, end = window
         now_min = now.hour * 60 + now.minute
-        return (sh * 60 + sm) <= now_min <= (eh * 60 + em)
+        return start <= now_min <= end
 
     def _silence_ok(self, session_id: str, now: datetime) -> bool:
         need = self._cfg_int("min_silence_minutes", 30)
@@ -321,9 +317,12 @@ class SchedulerMixin:
         return False
 
     def _time_window_minutes(self) -> Optional[Tuple[int, int]]:
+        mode = self._cfg_str("time_mode", "all_day").strip().lower()
+        if mode != "custom":
+            return 0, 24 * 60  # 全天
         try:
-            sh, sm = map(int, self._cfg_str("time_start", "09:00").split(":"))
-            eh, em = map(int, self._cfg_str("time_end", "23:30").split(":"))
+            sh, sm = map(int, self._cfg_str("time_start", "00:00").split(":"))
+            eh, em = map(int, self._cfg_str("time_end", "23:59").split(":"))
         except (ValueError, AttributeError):
             return None
         start, end = sh * 60 + sm, eh * 60 + em
