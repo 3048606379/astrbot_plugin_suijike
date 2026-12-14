@@ -9,7 +9,7 @@
 ## 一、特性
 
 - **意图驱动**：不再从固定动机池里抽签，每次由导演模型结合上下文给出具体方向。
-- **可参考 LivingMemory**：如果已安装并启用 [LivingMemory](https://github.com/lxfight-s-Astrbot-Plugins/astrbot_plugin_livingmemory)，会读取当前会话最近 N 条记忆作为导演材料；没有也能正常工作。
+- **可参考 LivingMemory**：如果已安装并启用 [LivingMemory](https://github.com/lxfight-s-Astrbot-Plugins/astrbot_plugin_livingmemory) `>=2.17.0`，会通过插件服务读取当前会话最近 N 条记忆作为导演材料（需要配置 `memory_grant` 授权凭证）；没有也能正常工作。
 - **完整管线**：在 `aiocqhttp` 下通过合成事件走 AstrBot 的完整流程，人格、记忆召回、分段回复、其他插件的 `on_llm_request` 都会生效。
 - **防打扰**：允许时段、沉默门槛、两次搭话冷却、未回复连发上限、每日上限、早/中/晚额度均衡。
 - **防复读**：记录最近意图，相似度过高会重试或跳过；提示词里也会带上未回复的主动消息。
@@ -65,8 +65,8 @@
 
 ### 依赖
 
-- AstrBot `>=4.24,<5`
-- 可选：[LivingMemory](https://github.com/lxfight-s-Astrbot-Plugins/astrbot_plugin_livingmemory)，用于给意图导演提供长期记忆；未安装时自动降级。
+- AstrBot `>=4.24,<5`（LivingMemory 记忆服务需要 AstrBot `>=4.30.4`）
+- 可选：[LivingMemory](https://github.com/lxfight-s-Astrbot-Plugins/astrbot_plugin_livingmemory) `>=2.17.0`，用于给意图导演提供长期记忆；需要在 LivingMemory 里为本插件创建授权（见下），未安装或未授权时自动降级。
 - 推荐平台：`aiocqhttp`（QQ / NapCat）。其他平台会走直接发送兜底，见「已知边界」。
 
 ---
@@ -93,7 +93,8 @@
 | `blocked_sessions` | 空 | 搭话黑名单；优先于白名单。 |
 | `disable_tools` | 开 | 搭话请求时清空函数工具表，省 token、防止模型跑偏。 |
 | `intent_provider_id` | 空 | 意图导演使用的模型。留空 = 当前会话主模型；可填 provider id 或模型名（如 `deepseek/deepseek-flash`），插件会读取 AstrBot 的模型列表来匹配。 |
-| `intent_memory_limit` | `20` | 导演参考的 LivingMemory 最近记忆条数。0 = 不读记忆。 |
+| `memory_grant` | 空 | LivingMemory 授权凭证。在 LivingMemory 的「诊断 → 插件联动与 API」为本插件创建授权后填入；留空 = 不读取记忆。 |
+| `intent_memory_limit` | `20` | 导演参考的 LivingMemory 最近记忆条数（服务上限 20）。0 = 不读记忆。 |
 | `intent_context_messages` | `12` | 导演参考的最近对话条数（旧话题超过 3 小时自动减半）。 |
 | `intent_max_chars` | `30` | 意图最大字数，超出截到最近标点。 |
 | `intent_timeout_seconds` | `25` | 意图生成超时；超时/失败本轮放弃。 |
@@ -103,9 +104,18 @@
 | `bot_name` | `芙熙` | 提示词里 `{bot_name}` 的替换值；换人格时改这里。 |
 | `llm_prompt` | 内置 | 搭话提示词模板，可用变量见下。 |
 
-### 提示词模板变量
+### LivingMemory 记忆授权
 
-`{current_time}` `{weekday}` `{time_of_day}` `{last_interaction_ago}` `{user_name}` `{bot_name}` `{recent_dialog}` `{intent}`
+插件通过 AstrBot 4.30.4 的插件服务调用 LivingMemory 的 `memory-recall` 接口，不直接读数据库。启用前：
+
+1. 确保 LivingMemory 已安装并启用（`>=2.17.0`），AstrBot 为 `>=4.30.4`。
+2. 打开 LivingMemory 管理页 →「诊断 → 插件联动与 API」，为本插件创建授权。
+3. 选择「插件 · 指定会话只读」，填写要搭话的**完整会话 UMO**（如 `芙熙（napcat）:FriendMessage:3048606379`）和**实际人格 ID**。
+4. 把仅显示一次的凭证填入本插件的 `memory_grant` 配置。
+
+授权无效、过期或会话/人格不匹配时，插件只记录警告并跳过记忆，不影响搭话本身。
+
+### 提示词模板变量`{current_time}` `{weekday}` `{time_of_day}` `{last_interaction_ago}` `{user_name}` `{bot_name}` `{recent_dialog}` `{intent}`
 
 旧变量 `{motive_instruction}` 仍可用，等同于 `{intent}`。
 
@@ -125,7 +135,8 @@
 - **重启后**：事件缓存是内存数据，重启后清空；用户再发一条消息即恢复。
 - **时段不支持跨天**：`time_start` 必须早于 `time_end`。
 - **意图失败即放弃**：导演超时、不可用或输出为空时，本轮不发消息，也不会退回固定模板。
-- **LivingMemory 未加载时**：导演只依据对话和时间生成意图，不报错。
+- **LivingMemory 不可用时**：未安装、服务未就绪或授权无效时，导演只依据对话和时间生成意图，不报错。
+- **记忆授权按会话绑定**：后台搭话使用「插件 · 指定会话只读」授权，凭证只对创建时填写的 UMO 和人格有效；换会话或换人格要重新授权。
 - **内部 API 依赖**：合成事件使用了 AstrBot 的部分内部结构，锁定 `astrbot_version` 上限；升级 AstrBot 后建议先观察一轮日志。
 - **一对一会话**：插件面向私聊人格，`max_sessions_per_round` 保持 1 即可。
 

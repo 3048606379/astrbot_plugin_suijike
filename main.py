@@ -15,8 +15,8 @@ astrbot_plugin_suijike —— 随机刻主动回复插件
        沉默时长 >= min_silence_minutes  且  概率命中  且  未达每日上限
    → 触发一次搭话。每个会话每轮最多触发一次。
 3. 意图导演：触发后先用一个轻量模型（默认当前会话主模型，可配置成 Flash）
-   读最近对话与 LivingMemory 最近 N 条记忆，给出 30 字以内的本次意图；
-   失败或判断 SKIP 时本轮放弃，不再退回固定动机模板。
+   读最近对话与 LivingMemory 最近 N 条记忆（走 AstrBot 插件服务，需要授权凭证），
+   给出 30 字以内的本次意图；失败或判断 SKIP 时本轮放弃，不再退回固定动机模板。
 4. 发送：
    - 有缓存事件（aiocqhttp / 绝大多数情况）→ 合成一条 `AstrMessageEvent` 塞进框架
      事件队列，走【完整九阶段管线】：persona、分段、其它插件的 on_llm_request 全部生效。

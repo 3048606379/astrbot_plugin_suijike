@@ -15,14 +15,41 @@ from _support import make_plugin, plugin_main
 
 
 class _FakeContext:
-    def __init__(self, outputs):
+    def __init__(self, outputs=(), service=None):
         self.outputs = list(outputs)
         self.calls = []
+        self.service = service
 
     async def llm_generate(self, **kwargs):
         self.calls.append(kwargs)
         text = self.outputs.pop(0) if self.outputs else ""
         return SimpleNamespace(completion_text=text)
+
+
+class _FakeServiceAPI:
+    def __init__(self, service=None, error=None):
+        self.service = service
+        self.error = error
+        self.calls = []
+
+    async def require(self, **kwargs):
+        self.calls.append(kwargs)
+        if self.error:
+            raise self.error
+        return self.service
+
+
+class _FakeRecall:
+    def __init__(self, hits=None, error=None):
+        self.hits = hits or []
+        self.error = error
+        self.calls = []
+
+    async def recent(self, **kwargs):
+        self.calls.append(kwargs)
+        if self.error:
+            raise self.error
+        return self.hits
 
 
 class ParseIntentTests(unittest.TestCase):
@@ -94,35 +121,78 @@ class DirectorMaterialTests(unittest.TestCase):
 
 class MemoryFormatTests(unittest.IsolatedAsyncioTestCase):
     async def test_formats_and_dedupes(self):
-        plugin = make_plugin(intent_memory_limit=20)
+        plugin = make_plugin(intent_memory_limit=20, memory_grant="grant-1")
+        recall = _FakeRecall(
+            hits=[
+                {"id": 1, "text": "喜欢喝乌龙茶", "score": None,
+                 "metadata": {"create_time": 1700000000, "importance": 0.8}},
+                {"id": 2, "text": "喜欢喝乌龙茶", "score": None,
+                 "metadata": {"create_time": None, "importance": None}},
+                {"id": 3, "text": "", "score": None, "metadata": {}},
+            ]
+        )
+        api = _FakeServiceAPI(service=recall)
+        plugin.context = _FakeContext(service=api)
 
-        class FakeEngine:
-            async def get_session_memories(self, session_id, limit=20):
-                return [
-                    {"text": "喜欢喝乌龙茶", "metadata": {"create_time": 1700000000}},
-                    {"text": "喜欢喝乌龙茶", "metadata": {}},
-                    {"text": "", "metadata": {}},
-                ]
-
-        plugin._get_livingmemory_memory_engine = lambda: FakeEngine()
         out = await plugin._get_livingmemory_memories("s1", limit=20)
+
         self.assertEqual(len(out), 1)
         self.assertIn("喜欢喝乌龙茶", out[0])
+        self.assertEqual(
+            api.calls,
+            [
+                {
+                    "plugin_id": "lxfight/astrbot_plugin_livingmemory",
+                    "service_id": "memory-recall",
+                    "timeout": 0,
+                }
+            ],
+        )
+        self.assertEqual(
+            recall.calls, [{"grant": "grant-1", "origin": "s1", "limit": 20}]
+        )
 
-    async def test_engine_missing(self):
+    async def test_limit_is_clamped_to_service_range(self):
+        plugin = make_plugin(memory_grant="grant-1")
+        recall = _FakeRecall(hits=[])
+        plugin.context = _FakeContext(service=_FakeServiceAPI(service=recall))
+
+        await plugin._get_livingmemory_memories("s1", limit=99)
+        self.assertEqual(recall.calls[-1]["limit"], 20)
+
+    async def test_missing_grant_skips_service(self):
         plugin = make_plugin()
-        plugin._get_livingmemory_memory_engine = lambda: None
+        api = _FakeServiceAPI(service=_FakeRecall())
+        plugin.context = _FakeContext(service=api)
+
+        out = await plugin._get_livingmemory_memories("s1", limit=20)
+        self.assertEqual(out, [])
+        self.assertEqual(api.calls, [])
+
+    async def test_zero_limit_skips_service(self):
+        plugin = make_plugin(memory_grant="grant-1")
+        api = _FakeServiceAPI(service=_FakeRecall())
+        plugin.context = _FakeContext(service=api)
+
+        out = await plugin._get_livingmemory_memories("s1", limit=0)
+        self.assertEqual(out, [])
+        self.assertEqual(api.calls, [])
+
+    async def test_service_unavailable_is_swallowed(self):
+        plugin = make_plugin(memory_grant="grant-1")
+        plugin.context = _FakeContext(
+            service=_FakeServiceAPI(error=RuntimeError("service unavailable"))
+        )
         out = await plugin._get_livingmemory_memories("s1", limit=20)
         self.assertEqual(out, [])
 
-    async def test_engine_error_is_swallowed(self):
-        plugin = make_plugin()
-
-        class BrokenEngine:
-            async def get_session_memories(self, session_id, limit=20):
-                raise RuntimeError("boom")
-
-        plugin._get_livingmemory_memory_engine = lambda: BrokenEngine()
+    async def test_permission_error_is_swallowed(self):
+        plugin = make_plugin(memory_grant="bad-grant")
+        plugin.context = _FakeContext(
+            service=_FakeServiceAPI(
+                service=_FakeRecall(error=PermissionError("Conversation or persona is outside the grant"))
+            )
+        )
         out = await plugin._get_livingmemory_memories("s1", limit=20)
         self.assertEqual(out, [])
 

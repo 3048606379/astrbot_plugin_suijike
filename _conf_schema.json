@@ -104,11 +104,18 @@
     "_special": "select_provider",
     "hint": "留空 = 当前会话主模型。下拉列表来自 AstrBot 已启用的对话模型提供商，也可以直接填模型名片段（如 deepseek-flash）。"
   },
+  "memory_grant": {
+    "description": "LivingMemory 授权凭证",
+    "type": "string",
+    "default": "",
+    "secret": true,
+    "hint": "在 LivingMemory 的「诊断 → 插件联动与 API」为本插件创建授权后，把仅显示一次的凭证填在这里。后台搭话需要「指定会话只读」模式，并绑定当前会话的完整 UMO（如 芙熙（napcat）:FriendMessage:3048606379）和实际人格 ID。留空 = 不读取记忆。"
+  },
   "intent_memory_limit": {
     "description": "导演参考的 LivingMemory 记忆条数",
     "type": "int",
     "default": 20,
-    "hint": "从 LivingMemory 读取该会话最近 N 条记忆，只发给导演模型，不塞进主模型提示词。0 = 不读记忆。"
+    "hint": "从 LivingMemory 读取该会话最近 N 条记忆（服务上限 20，需填写 memory_grant），只发给导演模型，不塞进主模型提示词。0 = 不读记忆。"
   },
   "intent_context_messages": {
     "description": "导演参考的最近对话条数",

@@ -11,6 +11,10 @@ from astrbot.api import logger
 
 from .prompts import _DEFAULT_INTENT_PROMPT, _DEFAULT_TALK_PROMPT
 
+# LivingMemory 2.17.0+ 通过 AstrBot 4.30.4 的插件服务暴露只读记忆。
+_LIVINGMEMORY_PLUGIN_ID = "lxfight/astrbot_plugin_livingmemory"
+_LIVINGMEMORY_RECALL_SERVICE = "memory-recall"
+
 
 class IntentMixin:
     """意图导演：上下文材料、模型选择、生成、解析与搭话提示词。"""
@@ -195,52 +199,54 @@ class IntentMixin:
             pass
         return ""
 
-    def _get_livingmemory_memory_engine(self) -> Any:
-        """在已加载的插件里找到 LivingMemory 的 MemoryEngine。"""
+    async def _require_livingmemory_recall(self) -> Tuple[Any, str]:
+        """获取 LivingMemory 的只读记忆服务句柄。
+
+        返回 (service, grant)；未配置授权凭证、AstrBot 版本不支持插件服务、
+        或 LivingMemory 未就绪时返回 (None, "")，调用方按“无记忆”降级处理。
+        """
+        grant = self._cfg_str("memory_grant", "").strip()
+        if not grant:
+            logger.debug("[随机刻] 未配置 LivingMemory 授权凭证，意图阶段不使用记忆。")
+            return None, ""
+        service_api = getattr(self.context, "service", None) if self.context else None
+        if service_api is None:
+            logger.debug("[随机刻] 当前 AstrBot 不支持插件服务，意图阶段不使用记忆。")
+            return None, ""
         try:
-            from astrbot.core.star.star import star_map  # type: ignore
-        except Exception:
-            try:
-                from astrbot.core.star import star_map  # type: ignore
-            except Exception:
-                return None
-        try:
-            for meta in list(star_map.values()):
-                hint = " ".join(
-                    str(getattr(meta, key, "") or "")
-                    for key in ("root_dir_name", "module_path", "name")
-                ).lower()
-                if "livingmemory" not in hint:
-                    continue
-                plugin = getattr(meta, "star_cls", None)
-                engine = getattr(
-                    getattr(plugin, "initializer", None), "memory_engine", None
-                )
-                if engine is not None:
-                    return engine
+            service = await service_api.require(
+                plugin_id=_LIVINGMEMORY_PLUGIN_ID,
+                service_id=_LIVINGMEMORY_RECALL_SERVICE,
+                timeout=0,
+            )
         except Exception as e:
-            logger.debug(f"[随机刻] 查找 LivingMemory 引擎失败: {e}")
-        return None
+            logger.debug(f"[随机刻] LivingMemory 记忆服务不可用：{e}")
+            return None, ""
+        return service, grant
 
     async def _get_livingmemory_memories(
         self, session_id: str, limit: int = 20
     ) -> List[str]:
-        """读取 LivingMemory 里该会话最近的记忆，供意图导演参考。"""
+        """通过插件服务读取该会话最近的 LivingMemory 记忆，供意图导演参考。"""
         if limit <= 0:
             return []
-        engine = self._get_livingmemory_memory_engine()
-        if engine is None:
-            logger.debug("[随机刻] 未找到 LivingMemory 引擎，意图阶段不使用记忆。")
+        service, grant = await self._require_livingmemory_recall()
+        if service is None:
             return []
+        limit = max(1, min(20, int(limit)))
         try:
             items = await asyncio.wait_for(
-                engine.get_session_memories(session_id, limit=limit), timeout=10
+                service.recent(grant=grant, origin=session_id, limit=limit),
+                timeout=10,
             )
         except asyncio.TimeoutError:
             logger.warning(f"[随机刻] 读取 LivingMemory 记忆超时（{session_id}）。")
             return []
         except Exception as e:
-            logger.warning(f"[随机刻] 读取 LivingMemory 记忆失败: {e}")
+            logger.warning(
+                f"[随机刻] 读取 LivingMemory 记忆失败（{session_id}）：{e}；"
+                "请检查授权凭证是否有效、是否为绑定该会话的后台授权。"
+            )
             return []
 
         memories: List[str] = []
