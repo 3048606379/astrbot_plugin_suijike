@@ -160,17 +160,6 @@ class PlatformTests(unittest.TestCase):
         )
 
 
-class SchedulerModeTests(unittest.TestCase):
-    def test_default_is_poisson(self):
-        self.assertEqual(make_plugin()._scheduler_mode(), "poisson")
-
-    def test_interval_is_respected(self):
-        self.assertEqual(make_plugin(scheduler_mode="interval")._scheduler_mode(), "interval")
-
-    def test_invalid_falls_back_to_poisson(self):
-        self.assertEqual(make_plugin(scheduler_mode="weird")._scheduler_mode(), "poisson")
-
-
 class HeatTests(unittest.TestCase):
     NOW = datetime(2026, 12, 10, 12, 0)
 

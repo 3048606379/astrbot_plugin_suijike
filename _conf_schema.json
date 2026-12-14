@@ -37,26 +37,6 @@
     "default": 2.0,
     "hint": "每隔这么久巡检一轮。运行时最低按 0.1 小时（6 分钟）计。"
   },
-  "interval_float_hours": {
-    "description": "巡检间隔浮动幅度（小时）",
-    "type": "float",
-    "default": 0.5,
-    "hint": "0 = 固定间隔；大于 0 时在『基准 ± 浮动』内随机等待，让搭话时间不规律，更像真人。"
-  },
-  "scheduler_mode": {
-    "description": "调度模式",
-    "type": "string",
-    "default": "poisson",
-    "options": [
-      "poisson",
-      "interval"
-    ],
-    "labels": [
-      "随机刻（每会话独立随机等待，推荐）",
-      "固定轮询（旧逻辑，用于回滚对比）"
-    ],
-    "hint": "随机刻模式：每个会话有自己的随机等待时间，heat 会自动加权；固定轮询模式保留旧行为。只有单一会话时两种模式的差别只是等待时间更自然，不需要额外设置。"
-  },
   "heat_enabled": {
     "description": "活跃度加权（heat）",
     "type": "bool",

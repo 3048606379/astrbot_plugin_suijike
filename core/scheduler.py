@@ -18,10 +18,8 @@ _MIN_WAIT_SECONDS = 60.0
 class SchedulerMixin:
     """调度与门控：时段、沉默、冷却、额度、概率。
 
-    支持两种调度模式：
-    - ``poisson``（默认）：每个会话独立的指数等待（随机刻），速率由概率、
-      间隔与 heat（最近活跃度 / 未回复降温）共同决定；
-    - ``interval``：旧的全局轮询（固定间隔 ± 浮动 + 每轮掷骰），用于回滚对比。
+    使用「随机刻」调度：每个会话独立指数等待，速率由概率、间隔与 heat
+    （最近活跃度 / 未回复降温）共同决定。
     """
 
     async def _scheduler(self) -> None:
@@ -32,31 +30,12 @@ class SchedulerMixin:
                 if first_round:
                     await asyncio.sleep(60)  # 启动后 1 分钟先跑一轮，便于验证
                     first_round = False
-                if self._scheduler_mode() == "poisson":
-                    await self._poisson_step()
-                else:
-                    await self._interval_step()
+                await self._poisson_step()
             except asyncio.CancelledError:
                 break
             except Exception as e:
                 logger.error(f"[随机刻] 调度器出错: {e}")
                 await asyncio.sleep(600)  # 出错后退避 10 分钟
-
-    def _scheduler_mode(self) -> str:
-        mode = self._cfg_str("scheduler_mode", "poisson").strip().lower()
-        return mode if mode in ("poisson", "interval") else "poisson"
-
-    async def _interval_step(self) -> None:
-        """旧的全局轮询：统一闹钟 + 每轮概率。"""
-        base = max(0.1, self._cfg_float("interval_hours", 2.0))
-        fl = max(0.0, self._cfg_float("interval_float_hours", 0.5))
-        if fl > 0:
-            wait_h = random.uniform(max(0.1, base - fl), base + fl)
-        else:
-            wait_h = base
-        logger.debug(f"[随机刻] 本轮等待 {wait_h:.2f}h。")
-        await asyncio.sleep(wait_h * 3600)
-        await self._run_round()
 
     async def _poisson_step(self) -> None:
         """每会话随机闹钟：睡到最近一个到期时间，只处理到期会话。"""
@@ -219,47 +198,6 @@ class SchedulerMixin:
             "at": time.time(),
         }
         self._save_state()
-
-    async def _run_round(self) -> None:
-        now = datetime.now()
-        if not self._in_time_window(now):
-            logger.debug(f"[随机刻] 当前 {now.strftime('%H:%M')} 不在允许时段，跳过本轮。")
-            return
-
-        sessions = list(self._last_events.keys())
-        if not sessions:
-            logger.debug("[随机刻] 暂无已缓存会话（用户发过消息后才会出现），跳过本轮。")
-            return
-
-        random.shuffle(sessions)
-        max_sessions = self._cfg_int("max_sessions_per_round", 1)
-        triggered = 0
-
-        for session_id in sessions:
-            if max_sessions > 0 and triggered >= max_sessions:
-                break
-            if not self._session_allowed(session_id):
-                continue
-            if not self._silence_ok(session_id, now):
-                continue
-            if not self._talk_gap_ok(session_id, now):
-                continue
-            if not self._unanswered_ok(session_id):
-                continue
-            if not self._under_daily_cap(session_id, now):
-                continue
-            if not self._period_quota_ok(session_id, now):
-                continue
-
-            prob = max(0, min(100, self._cfg_int("probability", 15)))
-            if random.randint(1, 100) > prob:
-                continue
-
-            if await self._do_talk(session_id):
-                triggered += 1
-
-        if triggered:
-            logger.info(f"[随机刻] 本轮触发 {triggered} 个会话。")
 
     def _in_time_window(self, now: datetime) -> bool:
         window = self._time_window_minutes()

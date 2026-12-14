@@ -20,12 +20,11 @@
 
 ## 二、它是怎么工作的
 
-默认是 **随机刻（Poisson）** 模式：每个会话有一个独立的随机等待时间，到期才处理；也可以切回旧的固定轮询。
+默认是 **随机刻（Poisson）** 模式：每个会话有一个独立的随机等待时间，到期才处理。
 
 ```
 后台调度器（asyncio）
-  │  随机刻：睡到最近一个会话到期（最长 30 分钟检查一次时段/配置）
-  │  固定轮询：每 (interval_hours ± interval_float_hours) 小时巡检一轮
+  │  睡到最近一个会话到期（最长 30 分钟检查一次时段/配置）
   ▼
 允许时段内？ ──否──▶ 睡到下一个时段开始
   │是
@@ -35,7 +34,7 @@
   │  ② 沉默时长 ≥ min_silence_minutes
   │  ③ 距上次搭话 ≥ min_talk_interval_minutes
   │  ④ 未达未回复连发上限 / 每日上限 / 时段额度
-  │  ⑤ 随机刻模式：到期即可；固定轮询：概率命中（probability%）
+  │  ⑤ 到期即可（等待时间已按 probability 与 heat 抽样）
   │  ⑥ 脏检查：上下文没变就不重复询问导演
   ▼
 组装导演材料：最近对话 + 记忆插件最近 N 条记忆 + 时间 + 未回复消息 + 最近意图
@@ -65,11 +64,9 @@
 | --- | --- | --- |
 | `time_mode` | `all_day` | 搭话时段：`all_day` 全天（默认）或 `custom` 自定义。 |
 | `time_start` / `time_end` | `00:00` / `23:59` | 仅 `time_mode=custom` 时显示并生效。服务器本地时间，开始必须早于结束，不支持跨天。 |
-| `interval_hours` | `2.0` | 速率基准。随机刻模式下平均等待 ≈ `interval_hours ÷ probability ÷ heat`；固定轮询模式下是巡检间隔。 |
-| `interval_float_hours` | `0.5` | 仅固定轮询模式：巡检间隔的浮动幅度。0 = 固定间隔。 |
-| `probability` | `15` | 随机刻模式下折入平均等待；固定轮询模式下是每轮每会话的触发概率（%）。 |
-| `scheduler_mode` | `poisson` | `poisson` = 每会话独立随机刻（推荐）；`interval` = 旧的固定轮询，用于回滚对比。 |
-| `heat_enabled` | 开 | 随机刻模式下按最近活跃度和未回复次数加权：刚聊过更快，长期沉默/没回复更慢。 |
+| `interval_hours` | `2.0` | 速率基准：平均等待 ≈ `interval_hours ÷ probability ÷ heat`。 |
+| `probability` | `15` | 折入平均等待（默认 `2h / 15%` 约 13 小时一次）。 |
+| `heat_enabled` | 开 | 按最近活跃度和未回复次数加权：刚聊过更快，长期沉默/没回复更慢。 |
 | `heat_half_life_hours` | `6.0` | 距上次发言每过这么久，heat 权重减半。 |
 | `stale_intent_cooldown_hours` | `6` | 用户没发新消息时，最多隔这么久再询问一次导演。0 = 关闭脏检查。 |
 | `min_silence_minutes` | `30` | 用户刚说过话时，至少沉默这么久才打扰。0 = 不限。 |
