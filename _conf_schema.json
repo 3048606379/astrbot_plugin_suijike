@@ -137,11 +137,11 @@
     "hint": "留空 = 当前会话主模型。下拉列表来自 AstrBot 已启用的对话模型提供商，也可以直接填模型名片段（如 deepseek-flash）。"
   },
   "memory_grant": {
-    "description": "LivingMemory 授权凭证",
+    "description": "记忆授权凭证",
     "type": "string",
     "default": "",
     "secret": true,
-    "hint": "在 LivingMemory 的「诊断 → 插件联动与 API」为本插件创建授权后，把仅显示一次的凭证填在这里。后台搭话需要「指定会话只读」模式，并绑定当前会话的完整 UMO（如 aiocqhttp:FriendMessage:123456789）和实际人格 ID。留空 = 不读取记忆。"
+    "hint": "在记忆插件（默认 LivingMemory）的「诊断 → 插件联动与 API」为本插件创建授权后，把仅显示一次的凭证填在这里。后台搭话需要「指定会话只读」模式，并绑定当前会话的完整 UMO（如 aiocqhttp:FriendMessage:123456789）和实际人格 ID。留空 = 不读取记忆。"
   },
   "memory_plugin_id": {
     "description": "记忆插件 ID",
