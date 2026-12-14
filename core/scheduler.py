@@ -53,7 +53,7 @@ class SchedulerMixin:
 
         sessions = list(self._last_events.keys())
         if not sessions:
-            logger.debug("[随机刻] 暂无已缓存会话（哥哥发过消息后才会出现），跳过本轮。")
+            logger.debug("[随机刻] 暂无已缓存会话（用户发过消息后才会出现），跳过本轮。")
             return
 
         random.shuffle(sessions)
@@ -121,7 +121,7 @@ class SchedulerMixin:
         return False
 
     def _unanswered_ok(self, session_id: str) -> bool:
-        """哥哥一直没回时，限制连续主动搭话次数。"""
+        """用户一直没回时，限制连续主动搭话次数。"""
         cap = self._cfg_int("max_unanswered", 2)
         if cap <= 0:
             return True
@@ -129,7 +129,7 @@ class SchedulerMixin:
         if not isinstance(counts, dict):
             counts = {}
             self.state["unanswered_count"] = counts
-        # 跨天后重新给几次机会，避免哥哥一整天没回就永久静默
+        # 跨天后重新给几次机会，避免用户一整天没回就永久静默
         last_talk = self.state.get("last_talk_ts", {}).get(session_id)
         if last_talk and datetime.fromtimestamp(float(last_talk)).date() != datetime.now().date():
             counts[session_id] = 0
@@ -137,7 +137,7 @@ class SchedulerMixin:
         if count < cap:
             return True
         logger.debug(
-            f"[随机刻] 跳过 {session_id}：哥哥未回复已连续 {count} 次，"
+            f"[随机刻] 跳过 {session_id}：用户未回复已连续 {count} 次，"
             f"达到上限 {cap}。"
         )
         return False
@@ -277,7 +277,7 @@ class SchedulerMixin:
                       platform_info: Optional[dict] = None) -> str:
         """取协议端适配器类型名（如 aiocqhttp）。
 
-        会话 id 的前缀是平台实例的显示名（例如「芙熙（napcat）」），不是适配器类型；
+        会话 id 的前缀是平台实例的显示名（例如「MyBot（napcat）」），不是适配器类型；
         必须用 platform_meta.name 判断，否则自定义平台名会让 startswith 判断失效。
         """
         sources = (

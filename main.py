@@ -2,7 +2,7 @@
 """
 astrbot_plugin_suijike —— 随机刻主动回复插件
 
-让机器人（默认人格「芙熙」）在允许时段内，按【固定间隔 + 概率】主动来找用户说话。独立实现，
+让机器人在允许时段内，按【固定间隔 + 概率】主动来找用户说话。独立实现，
 不依赖任何好感度 / 身体状态插件。
 
 设计要点
@@ -20,7 +20,7 @@ astrbot_plugin_suijike —— 随机刻主动回复插件
 4. 发送：
    - 有缓存事件（aiocqhttp / 绝大多数情况）→ 合成一条 `AstrMessageEvent` 塞进框架
      事件队列，走【完整九阶段管线】：persona、分段、其它插件的 on_llm_request 全部生效。
-   - 无缓存事件（如机器人重启后、哥哥还没发过消息）→ 直接调 `context.llm_generate`
+   - 无缓存事件（如机器人重启后、用户还没发过消息）→ 直接调 `context.llm_generate`
      生成，再自行分段发送。
 5. 配置：全部通过 `_conf_schema.json` 在 WebUI 调整；插件不注册聊天指令，
    `state.json` 只保存运行状态（时间戳、计数、最近意图）。
@@ -50,11 +50,11 @@ PLUGIN_NAME = "astrbot_plugin_suijike"
 
 # 运行时状态文件的默认结构
 _DEFAULT_STATE: Dict[str, Any] = {
-    "last_user_ts": {},   # {session_id: epoch}  哥哥最后一次说话时间
+    "last_user_ts": {},   # {session_id: epoch}  用户最后一次说话时间
     "last_talk_ts": {},   # {session_id: epoch}  上次主动搭话时间
     "daily_count": {},    # {session_id: {"date": "YYYY-MM-DD", "count": n, "periods": [早,中,晚]}}
     "last_intents": {},   # {session_id: ["续聊：...", ...]} 最近生成的主动意图
-    "unanswered_count": {},  # {session_id: n} 哥哥未回复时连续主动搭话次数
+    "unanswered_count": {},  # {session_id: n} 用户未回复时连续主动搭话次数
 }
 
 
@@ -182,7 +182,7 @@ class SuijikeActiveReply(SchedulerMixin, IntentMixin, SenderMixin, TextMixin, St
     @filter.event_message_type(filter.EventMessageType.ALL, priority=-1)
     async def _on_message(self, event: AstrMessageEvent) -> None:
         try:
-            # 跳过自己合成的搭话事件，避免覆盖真实事件 / 误记哥哥时间
+            # 跳过自己合成的搭话事件，避免覆盖真实事件 / 误记用户时间
             if event.get_extra("_suijike_active_synthetic"):
                 return
 
@@ -198,9 +198,9 @@ class SuijikeActiveReply(SchedulerMixin, IntentMixin, SenderMixin, TextMixin, St
                     "self_id": getattr(getattr(event, "message_obj", None), "self_id", "") or "",
                 }
 
-            # 记录哥哥最后一次说话时间（仅真实消息）
+            # 记录用户最后一次说话时间（仅真实消息）
             self.state.setdefault("last_user_ts", {})[session_id] = time.time()
-            # 哥哥只要回了任意消息，未回复连发计数就清零
+            # 用户只要回了任意消息，未回复连发计数就清零
             self.state.setdefault("unanswered_count", {})[session_id] = 0
             self._save_state()
         except Exception as e:

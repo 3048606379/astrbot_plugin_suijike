@@ -8,7 +8,7 @@ from datetime import datetime
 from _support import make_plugin, plugin_main
 
 
-UMO = "芙熙（napcat）:FriendMessage:3048606379"
+UMO = "aiocqhttp:FriendMessage:123456789"
 
 
 class TimeWindowTests(unittest.TestCase):
@@ -34,18 +34,18 @@ class SessionMatchTests(unittest.TestCase):
     def test_matches_full_umo_suffix_and_prefix(self):
         match = plugin_main.SuijikeActiveReply._match_session
         self.assertTrue(match(UMO, [UMO]))
-        self.assertTrue(match(UMO, ["3048606379"]))
-        self.assertTrue(match(UMO, ["芙熙（napcat）"]))
+        self.assertTrue(match(UMO, ["123456789"]))
+        self.assertTrue(match(UMO, ["aiocqhttp"]))
         self.assertFalse(match(UMO, ["999999"]))
 
     def test_blocked_wins_over_allowed(self):
         plugin = make_plugin(
-            allowed_sessions=["3048606379"], blocked_sessions=[UMO]
+            allowed_sessions=["123456789"], blocked_sessions=[UMO]
         )
         self.assertFalse(plugin._session_allowed(UMO))
 
     def test_allowed_list_limits_scope(self):
-        plugin = make_plugin(allowed_sessions=["3048606379"])
+        plugin = make_plugin(allowed_sessions=["123456789"])
         self.assertTrue(plugin._session_allowed(UMO))
         plugin = make_plugin(allowed_sessions=["other-session"])
         self.assertFalse(plugin._session_allowed(UMO))

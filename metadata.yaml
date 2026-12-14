@@ -4,7 +4,7 @@ author: Tenet
 version: "1.2.0"
 desc: "意图驱动的主动搭话插件：在允许时段内按间隔和概率巡检，先由意图导演整理最近对话与长期记忆，再经完整消息管线生成消息，并可参考 LivingMemory 的近期记忆。"
 short_desc: "意图驱动的主动搭话，支持 LivingMemory 记忆参考。"
-repo: https://github.com/3048606379/astrbot_plugin_fuxi_active
+repo: https://github.com/3048606379/astrbot_plugin_suijike
 category: ai_context
 tags:
   - proactive
@@ -16,4 +16,4 @@ support_platforms:
   - aiocqhttp
 astrbot_version: ">=4.24,<5"
 links:
-  issues: https://github.com/3048606379/astrbot_plugin_fuxi_active/issues
+  issues: https://github.com/3048606379/astrbot_plugin_suijike/issues

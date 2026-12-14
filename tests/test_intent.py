@@ -107,7 +107,7 @@ class DirectorMaterialTests(unittest.TestCase):
         text = self.plugin._build_director_material(
             datetime(2026, 12, 9, 14, 30),
             0,
-            "哥哥：在吗\n芙熙：在呀",
+            "用户：在吗\n助手：在呀",
             ["- [12-01] 喜欢猫"],
             "上次问吃了吗",
             "s1",
@@ -220,7 +220,7 @@ class GenerateIntentTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_ok(self):
         plugin = self._plugin(["续聊：问他实验跑完没"])
-        kind, intent = await plugin._generate_intent("s1", "哥哥：实验好烦", "", datetime.now())
+        kind, intent = await plugin._generate_intent("s1", "用户：实验好烦", "", datetime.now())
         self.assertEqual(kind, "ok")
         self.assertEqual(intent, "续聊：问他实验跑完没")
 
@@ -254,7 +254,7 @@ class GenerateIntentTests(unittest.IsolatedAsyncioTestCase):
         plugin = self._plugin(["分享：刚泡了茶"])
         await plugin._generate_intent("s1", "", "", datetime.now())
         system = plugin.context.calls[0]["system_prompt"]
-        self.assertIn("芙熙的“主动消息导演”", system)
+        self.assertIn("助手的“主动消息导演”", system)
         self.assertNotIn("{max_chars}", system)
         self.assertIn("30", system)
 
@@ -277,7 +277,7 @@ class BuildPromptTests(unittest.IsolatedAsyncioTestCase):
         )
 
         async def fake_dialog(session_id, max_messages=8):
-            return "哥哥：在吗", 1, ""
+            return "用户：在吗", 1, ""
 
         async def fake_intent(session_id, recent_dialog, unanswered_text, now):
             return "ok", "续聊：问他在吗"

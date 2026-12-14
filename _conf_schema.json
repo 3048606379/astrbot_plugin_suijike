@@ -3,7 +3,7 @@
     "description": "启用主动搭话",
     "type": "bool",
     "default": false,
-    "hint": "开启后，插件会按『巡检间隔』在允许时段内巡检，命中概率就主动找哥哥说话。默认关闭，配好再打开。"
+    "hint": "开启后，插件会按『巡检间隔』在允许时段内巡检，命中概率就主动找用户说话。默认关闭，配好再打开。"
   },
   "time_start": {
     "description": "允许搭话的开始时间",
@@ -15,7 +15,7 @@
     "description": "允许搭话的结束时间",
     "type": "string",
     "default": "23:30",
-    "hint": "格式 HH:MM。深夜时段通常不建议开，免得打扰哥哥睡觉。"
+    "hint": "格式 HH:MM。深夜时段通常不建议开，免得打扰用户睡觉。"
   },
   "interval_hours": {
     "description": "巡检基准间隔（小时）",
@@ -39,7 +39,7 @@
     "description": "最少沉默时长（分钟）",
     "type": "int",
     "default": 30,
-    "hint": "哥哥刚说过话、还没过这么久就不打扰。0 = 不限制（可能刚聊完又来）。"
+    "hint": "用户刚说过话、还没过这么久就不打扰。0 = 不限制（可能刚聊完又来）。"
   },
   "min_talk_interval_minutes": {
     "description": "两次主动搭话之间的最小间隔（分钟）",
@@ -48,10 +48,10 @@
     "hint": "防止短时间内连续触发。0 = 不限制。建议 90~180 分钟。"
   },
   "max_unanswered": {
-    "description": "哥哥未回复时最多连续搭话次数",
+    "description": "用户未回复时最多连续搭话次数",
     "type": "int",
     "default": 2,
-    "hint": "哥哥一直没回时，最多连续主动几次；哥哥回复任意消息后计数清零。0 = 不限制。"
+    "hint": "用户一直没回时，最多连续主动几次；用户回复任意消息后计数清零。0 = 不限制。"
   },
   "period_balance": {
     "description": "早/中/晚时段额度均衡",
@@ -109,7 +109,7 @@
     "type": "string",
     "default": "",
     "secret": true,
-    "hint": "在 LivingMemory 的「诊断 → 插件联动与 API」为本插件创建授权后，把仅显示一次的凭证填在这里。后台搭话需要「指定会话只读」模式，并绑定当前会话的完整 UMO（如 芙熙（napcat）:FriendMessage:3048606379）和实际人格 ID。留空 = 不读取记忆。"
+    "hint": "在 LivingMemory 的「诊断 → 插件联动与 API」为本插件创建授权后，把仅显示一次的凭证填在这里。后台搭话需要「指定会话只读」模式，并绑定当前会话的完整 UMO（如 aiocqhttp:FriendMessage:123456789）和实际人格 ID。留空 = 不读取记忆。"
   },
   "intent_memory_limit": {
     "description": "导演参考的 LivingMemory 记忆条数",
@@ -150,14 +150,14 @@
   "user_name": {
     "description": "对用户的称呼",
     "type": "string",
-    "default": "哥哥",
-    "hint": "会替换提示词里的 {user_name}。默认叫『哥哥』。"
+    "default": "用户",
+    "hint": "会替换提示词里的 {user_name}。默认叫『用户』。"
   },
   "bot_name": {
     "description": "机器人自己的名字",
     "type": "string",
-    "default": "芙熙",
-    "hint": "会替换提示词里的 {bot_name}。默认『芙熙』，换人格时改这里。"
+    "default": "助手",
+    "hint": "会替换提示词里的 {bot_name}。默认『助手』，换人格时改这里。"
   },
   "llm_prompt": {
     "description": "搭话提示词模板",

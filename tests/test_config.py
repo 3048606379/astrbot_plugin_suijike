@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from _support import make_plugin, plugin_main
 
 
-UMO = "芙熙（napcat）:FriendMessage:3048606379"
+UMO = "aiocqhttp:FriendMessage:123456789"
 
 
 class ConfigPriorityTests(unittest.TestCase):
@@ -27,7 +27,7 @@ class ConfigPriorityTests(unittest.TestCase):
     def test_default_last(self):
         plugin = make_plugin()
         self.assertEqual(plugin._cfg_int("probability", 7), 7)
-        self.assertEqual(plugin._cfg_str("user_name", "哥哥"), "哥哥")
+        self.assertEqual(plugin._cfg_str("user_name", "用户"), "用户")
 
     def test_bool_and_int_parsing(self):
         plugin = make_plugin(flag="on", number="3.9")

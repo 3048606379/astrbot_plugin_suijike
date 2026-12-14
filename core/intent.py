@@ -22,7 +22,7 @@ class IntentMixin:
     async def _get_recent_dialog(
         self, session_id: str, max_messages: int = 8
     ) -> Tuple[str, int, str]:
-        """读取最近真实对话，并单独提取哥哥未回复的主动搭话。
+        """读取最近真实对话，并单独提取用户未回复的主动搭话。
 
         返回 (格式化对话文本, 实际消息条数, 未回复的主动搭话文本)。
         失败时返回 ("", 0, "")，不影响搭话。
@@ -92,7 +92,7 @@ class IntentMixin:
                     continue
                 picked.append(("assistant", text))
 
-            # 只保留“最后一次哥哥说话之后”的主动搭话，之前已经回复过的不再提示。
+            # 只保留“最后一次用户说话之后”的主动搭话，之前已经回复过的不再提示。
             unanswered = [
                 text for pos, text in proactive_after_user if pos > last_real_user_pos
             ]
@@ -107,8 +107,8 @@ class IntentMixin:
                     f"total={len(history)} unanswered={bool(unanswered_text)}"
                 )
                 return "", 0, unanswered_text
-            user_name = self._cfg_str("user_name", "哥哥")
-            bot_name = self._cfg_str("bot_name", "芙熙")
+            user_name = self._cfg_str("user_name", "用户")
+            bot_name = self._cfg_str("bot_name", "助手")
             lines = [f"{user_name if r == 'user' else bot_name}：{t}" for r, t in picked]
             logger.info(
                 f"[随机刻] 读取上下文成功 | umo={session_id} | conv={cid} "
@@ -296,7 +296,7 @@ class IntentMixin:
         session_id: str,
     ) -> str:
         weekday = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"][now.weekday()]
-        user_name = self._cfg_str("user_name", "哥哥")
+        user_name = self._cfg_str("user_name", "用户")
         parts = [
             f"【现在】{now.strftime('%Y-%m-%d %H:%M')}（{weekday}，{self._time_of_day(now)}）",
             f"【距离{user_name}上次说话】{self._humanize_ago(last_user_ts)}",
@@ -374,7 +374,7 @@ class IntentMixin:
             or _DEFAULT_INTENT_PROMPT
         )
         instruction = instruction.replace("{max_chars}", str(max_chars)).replace(
-            "{bot_name}", self._cfg_str("bot_name", "芙熙")
+            "{bot_name}", self._cfg_str("bot_name", "助手")
         )
         timeout = max(5, self._cfg_int("intent_timeout_seconds", 25))
         allow_skip = self._cfg_bool("intent_allow_skip", True)
@@ -461,8 +461,8 @@ class IntentMixin:
             "weekday": weekday,
             "time_of_day": self._time_of_day(now),
             "last_interaction_ago": self._humanize_ago(last_user_ts),
-            "user_name": self._cfg_str("user_name", "哥哥"),
-            "bot_name": self._cfg_str("bot_name", "芙熙"),
+            "user_name": self._cfg_str("user_name", "用户"),
+            "bot_name": self._cfg_str("bot_name", "助手"),
             "recent_dialog": recent_dialog,
             "intent": intent,
             "motive_instruction": intent,  # 兼容旧模板
@@ -505,8 +505,8 @@ class IntentMixin:
             if len(last_talk_text) > 180:
                 last_talk_text = last_talk_text[:180] + "…"
             base += (
-                "\n\n【注意：自哥哥上次说话后，你已经在 {time} 主动发过：“{last_talk_text}”"
-                "（哥哥尚未回复），这次请换个全新的角度或小事，绝对不要重复类似的问法和话题】"
+                "\n\n【注意：自用户上次说话后，你已经在 {time} 主动发过：“{last_talk_text}”"
+                "（用户尚未回复），这次请换个全新的角度或小事，绝对不要重复类似的问法和话题】"
             ).format(time=talk_time, last_talk_text=last_talk_text)
 
         logger.info(
