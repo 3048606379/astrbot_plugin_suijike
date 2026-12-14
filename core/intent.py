@@ -11,9 +11,10 @@ from astrbot.api import logger
 
 from .prompts import _DEFAULT_INTENT_PROMPT, _DEFAULT_TALK_PROMPT
 
-# LivingMemory 2.17.0+ 通过 AstrBot 4.30.4 的插件服务暴露只读记忆。
-_LIVINGMEMORY_PLUGIN_ID = "lxfight/astrbot_plugin_livingmemory"
-_LIVINGMEMORY_RECALL_SERVICE = "memory-recall"
+# 记忆插件通过 AstrBot 4.30.4 的插件服务暴露只读记忆。
+# 默认接入 LivingMemory 2.17.0+；其他记忆插件只要实现同名契约也可以替换。
+_DEFAULT_MEMORY_PLUGIN_ID = "lxfight/astrbot_plugin_livingmemory"
+_DEFAULT_MEMORY_SERVICE_ID = "memory-recall"
 
 
 class IntentMixin:
@@ -199,38 +200,41 @@ class IntentMixin:
             pass
         return ""
 
-    async def _require_livingmemory_recall(self) -> Tuple[Any, str]:
-        """获取 LivingMemory 的只读记忆服务句柄。
+    async def _require_memory_service(self) -> Tuple[Any, str]:
+        """获取记忆插件的只读服务句柄。
 
+        默认接入 LivingMemory 的 `memory-recall`；插件 ID / 服务 ID 均可在配置里替换。
         返回 (service, grant)；未配置授权凭证、AstrBot 版本不支持插件服务、
-        或 LivingMemory 未就绪时返回 (None, "")，调用方按“无记忆”降级处理。
+        或提供方未就绪时返回 (None, "")，调用方按“无记忆”降级处理。
         """
         grant = self._cfg_str("memory_grant", "").strip()
         if not grant:
-            logger.debug("[随机刻] 未配置 LivingMemory 授权凭证，意图阶段不使用记忆。")
+            logger.debug("[随机刻] 未配置记忆授权凭证，意图阶段不使用记忆。")
             return None, ""
         service_api = getattr(self.context, "service", None) if self.context else None
         if service_api is None:
             logger.debug("[随机刻] 当前 AstrBot 不支持插件服务，意图阶段不使用记忆。")
             return None, ""
+        plugin_id = self._cfg_str("memory_plugin_id", _DEFAULT_MEMORY_PLUGIN_ID).strip()
+        service_id = self._cfg_str("memory_service_id", _DEFAULT_MEMORY_SERVICE_ID).strip()
         try:
             service = await service_api.require(
-                plugin_id=_LIVINGMEMORY_PLUGIN_ID,
-                service_id=_LIVINGMEMORY_RECALL_SERVICE,
+                plugin_id=plugin_id,
+                service_id=service_id,
                 timeout=0,
             )
         except Exception as e:
-            logger.debug(f"[随机刻] LivingMemory 记忆服务不可用：{e}")
+            logger.debug(f"[随机刻] 记忆服务 {plugin_id}/{service_id} 不可用：{e}")
             return None, ""
         return service, grant
 
-    async def _get_livingmemory_memories(
+    async def _get_memory_items(
         self, session_id: str, limit: int = 20
     ) -> List[str]:
-        """通过插件服务读取该会话最近的 LivingMemory 记忆，供意图导演参考。"""
+        """通过插件服务读取该会话最近的记忆，供意图导演参考。"""
         if limit <= 0:
             return []
-        service, grant = await self._require_livingmemory_recall()
+        service, grant = await self._require_memory_service()
         if service is None:
             return []
         limit = max(1, min(20, int(limit)))
@@ -240,11 +244,11 @@ class IntentMixin:
                 timeout=10,
             )
         except asyncio.TimeoutError:
-            logger.warning(f"[随机刻] 读取 LivingMemory 记忆超时（{session_id}）。")
+            logger.warning(f"[随机刻] 读取记忆超时（{session_id}）。")
             return []
         except Exception as e:
             logger.warning(
-                f"[随机刻] 读取 LivingMemory 记忆失败（{session_id}）：{e}；"
+                f"[随机刻] 读取记忆失败（{session_id}）：{e}；"
                 "请检查授权凭证是否有效、是否为绑定该会话的后台授权。"
             )
             return []
@@ -362,7 +366,7 @@ class IntentMixin:
             return "fail", ""
 
         last_user_ts = self.state.get("last_user_ts", {}).get(session_id)
-        memories = await self._get_livingmemory_memories(
+        memories = await self._get_memory_items(
             session_id, limit=self._cfg_int("intent_memory_limit", 20)
         )
         material = self._build_director_material(
@@ -421,12 +425,14 @@ class IntentMixin:
             if intent.upper() == "SKIP":
                 if allow_skip:
                     logger.info(f"[随机刻] 导演判断本轮跳过（{session_id}）。")
+                    self._mark_director_seen(session_id)
                     return "skip", ""
                 retry_note = "不要输出 SKIP，必须给一个具体的意图。"
                 continue
             if any(self._intent_similar(intent, old) >= 0.6 for old in last_intents[-3:]):
                 retry_note = "上一次给的方向和最近的意图太像了，换一个完全不同的角度。"
                 continue
+            self._mark_director_seen(session_id)
             return "ok", intent
 
         return "fail", ""

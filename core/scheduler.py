@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import random
+import time
 from datetime import datetime
 from typing import List, Optional, Tuple
 
@@ -10,9 +11,18 @@ from astrbot.api.event import AstrMessageEvent
 
 from .prompts import _NO_PROACTIVE_PLATFORMS
 
+_MAX_SLEEP_SECONDS = 1800  # 单次最长睡眠：配置变更、时段切换最多半小时内生效
+_MIN_WAIT_SECONDS = 60.0
+
 
 class SchedulerMixin:
-    """调度与门控：时段、沉默、冷却、额度、概率。"""
+    """调度与门控：时段、沉默、冷却、额度、概率。
+
+    支持两种调度模式：
+    - ``poisson``（默认）：每个会话独立的指数等待（随机刻），速率由概率、
+      间隔与 heat（最近活跃度 / 未回复降温）共同决定；
+    - ``interval``：旧的全局轮询（固定间隔 ± 浮动 + 每轮掷骰），用于回滚对比。
+    """
 
     async def _scheduler(self) -> None:
         logger.info("[随机刻] 调度器已启动。")
@@ -22,28 +32,196 @@ class SchedulerMixin:
                 if first_round:
                     await asyncio.sleep(60)  # 启动后 1 分钟先跑一轮，便于验证
                     first_round = False
-                else:
-                    base = max(0.1, self._cfg_float("interval_hours", 2.0))
-                    fl = max(0.0, self._cfg_float("interval_float_hours", 0.5))
-                    if fl > 0:
-                        low = max(0.1, base - fl)
-                        high = base + fl
-                        wait_h = random.uniform(low, high)
-                    else:
-                        wait_h = base
-                    logger.debug(f"[随机刻] 本轮等待 {wait_h:.2f}h。")
-                    await asyncio.sleep(wait_h * 3600)
-
                 if not self._cfg_bool("enabled", False):
+                    await asyncio.sleep(60)
                     continue
-
-                await self._run_round()
-
+                if self._scheduler_mode() == "poisson":
+                    await self._poisson_step()
+                else:
+                    await self._interval_step()
             except asyncio.CancelledError:
                 break
             except Exception as e:
                 logger.error(f"[随机刻] 调度器出错: {e}")
                 await asyncio.sleep(600)  # 出错后退避 10 分钟
+
+    def _scheduler_mode(self) -> str:
+        mode = self._cfg_str("scheduler_mode", "poisson").strip().lower()
+        return mode if mode in ("poisson", "interval") else "poisson"
+
+    async def _interval_step(self) -> None:
+        """旧的全局轮询：统一闹钟 + 每轮概率。"""
+        base = max(0.1, self._cfg_float("interval_hours", 2.0))
+        fl = max(0.0, self._cfg_float("interval_float_hours", 0.5))
+        if fl > 0:
+            wait_h = random.uniform(max(0.1, base - fl), base + fl)
+        else:
+            wait_h = base
+        logger.debug(f"[随机刻] 本轮等待 {wait_h:.2f}h。")
+        await asyncio.sleep(wait_h * 3600)
+        await self._run_round()
+
+    async def _poisson_step(self) -> None:
+        """每会话随机闹钟：睡到最近一个到期时间，只处理到期会话。"""
+        now = datetime.now()
+        if not self._in_time_window(now):
+            wait = self._seconds_until_window_start(now)
+            logger.debug(
+                f"[随机刻] 当前 {now.strftime('%H:%M')} 不在允许时段，"
+                f"{wait / 60:.0f} 分钟后再看。"
+            )
+            await asyncio.sleep(min(max(wait, 30.0), _MAX_SLEEP_SECONDS))
+            return
+
+        if self._cfg_int("probability", 15) <= 0:
+            await asyncio.sleep(_MAX_SLEEP_SECONDS)
+            return
+
+        sessions = [s for s in self._last_events.keys() if self._session_allowed(s)]
+        if not sessions:
+            logger.debug("[随机刻] 暂无已缓存会话（用户发过消息后才会出现），稍后再试。")
+            await asyncio.sleep(60)
+            return
+
+        now_ts = time.time()
+        for session_id in sessions:
+            if session_id not in self._next_tick:
+                self._next_tick[session_id] = now_ts + self._draw_wait_seconds(
+                    session_id, now
+                )
+
+        due_session = min(sessions, key=lambda s: self._next_tick[s])
+        wait = self._next_tick[due_session] - time.time()
+        if wait > 0:
+            logger.debug(
+                f"[随机刻] 最近一次机会在 {wait / 60:.0f} 分钟后（{due_session}）。"
+            )
+            await asyncio.sleep(min(wait, _MAX_SLEEP_SECONDS))
+            return
+
+        max_sessions = self._cfg_int("max_sessions_per_round", 1)
+        triggered = 0
+        now_ts = time.time()
+        for session_id in sorted(sessions, key=lambda s: self._next_tick[s]):
+            if self._next_tick[session_id] > now_ts:
+                break
+            if max_sessions > 0 and triggered >= max_sessions:
+                # 本轮名额用完：把其余到期会话重新抽样，避免下一轮立刻连发
+                self._next_tick[session_id] = time.time() + self._draw_wait_seconds(
+                    session_id, datetime.now()
+                )
+                continue
+            # 无论是否真正发出都先排下一次，避免被门控卡住时忙等
+            self._next_tick[session_id] = time.time() + self._draw_wait_seconds(
+                session_id, datetime.now()
+            )
+            if not self._session_ready(session_id, datetime.now()):
+                continue
+            if not self._director_should_run(session_id):
+                logger.debug(
+                    f"[随机刻] 跳过 {session_id}：上下文未变化，暂不重复询问导演。"
+                )
+                continue
+            if await self._do_talk(session_id):
+                triggered += 1
+        if triggered:
+            logger.info(f"[随机刻] 触发 {triggered} 个会话。")
+
+    def _session_ready(self, session_id: str, now: datetime) -> bool:
+        """硬门控：沉默、冷却、未回复上限、每日上限、时段额度。"""
+        return (
+            self._silence_ok(session_id, now)
+            and self._talk_gap_ok(session_id, now)
+            and self._unanswered_ok(session_id)
+            and self._under_daily_cap(session_id, now)
+            and self._period_quota_ok(session_id, now)
+        )
+
+    def _seconds_until_window_start(self, now: datetime) -> float:
+        window = self._time_window_minutes()
+        if not window:
+            return 3600.0
+        start_min = window[0]
+        now_min = now.hour * 60 + now.minute + now.second / 60.0
+        if now_min < start_min:
+            delta = start_min - now_min
+        else:
+            delta = 24 * 60 - now_min + start_min
+        return max(60.0, delta * 60.0)
+
+    # ------------------------------------------------------------------
+    # 随机刻速率：heat 加权
+    # ------------------------------------------------------------------
+    def _heat(self, session_id: str, now: datetime) -> float:
+        """0.25–3.0 的活跃度倍率。
+
+        刚聊过 → 更容易接话；长期沉默 → 降低但不归零；
+        连续未回复 → 主动降温，避免对空气自说自话。
+        """
+        if not self._cfg_bool("heat_enabled", True):
+            return 1.0
+        last_user = self.state.get("last_user_ts", {}).get(session_id)
+        half_life = max(0.5, self._cfg_float("heat_half_life_hours", 6.0))
+        if last_user:
+            age_h = max(0.0, (now.timestamp() - float(last_user)) / 3600.0)
+            recency = 0.5 ** (age_h / half_life)
+        else:
+            recency = 0.5
+        counts = self.state.get("unanswered_count")
+        unanswered = (
+            int(counts.get(session_id, 0) or 0) if isinstance(counts, dict) else 0
+        )
+        backoff = 0.5 ** min(max(unanswered, 0), 3)
+        return max(0.25, min(3.0, recency * backoff))
+
+    def _mean_wait_seconds(self, session_id: str, now: datetime) -> float:
+        """指数分布均值：interval ÷ probability ÷ heat。
+
+        这样默认 ``2h / 15%`` 仍约等于旧的“平均 13 小时一次”，
+        概率不会因为换成 Poisson 而突然放大。
+        """
+        interval_h = max(0.1, self._cfg_float("interval_hours", 2.0))
+        probability = max(0.0, min(100.0, float(self._cfg_int("probability", 15))))
+        if probability <= 0:
+            return float("inf")
+        mean = (interval_h * 3600.0) / (probability / 100.0)
+        return max(_MIN_WAIT_SECONDS, mean / self._heat(session_id, now))
+
+    def _draw_wait_seconds(self, session_id: str, now: datetime) -> float:
+        mean = self._mean_wait_seconds(session_id, now)
+        if mean == float("inf"):
+            return float(7 * 24 * 3600)
+        return max(_MIN_WAIT_SECONDS, random.expovariate(1.0 / mean))
+
+    # ------------------------------------------------------------------
+    # 脏检查：上下文没变就不重复询问导演
+    # ------------------------------------------------------------------
+    def _director_should_run(self, session_id: str) -> bool:
+        cooldown_h = max(0, self._cfg_int("stale_intent_cooldown_hours", 6))
+        if cooldown_h <= 0:
+            return True
+        seen = self.state.get("intent_seen")
+        entry = seen.get(session_id) if isinstance(seen, dict) else None
+        if not isinstance(entry, dict):
+            return True
+        last_user = self.state.get("last_user_ts", {}).get(session_id)
+        if last_user != entry.get("user_ts"):
+            return True
+        try:
+            return (time.time() - float(entry.get("at", 0))) >= cooldown_h * 3600
+        except (TypeError, ValueError):
+            return True
+
+    def _mark_director_seen(self, session_id: str) -> None:
+        seen = self.state.get("intent_seen")
+        if not isinstance(seen, dict):
+            seen = {}
+            self.state["intent_seen"] = seen
+        seen[session_id] = {
+            "user_ts": self.state.get("last_user_ts", {}).get(session_id),
+            "at": time.time(),
+        }
+        self._save_state()
 
     async def _run_round(self) -> None:
         now = datetime.now()

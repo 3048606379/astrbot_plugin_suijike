@@ -134,7 +134,7 @@ class MemoryFormatTests(unittest.IsolatedAsyncioTestCase):
         api = _FakeServiceAPI(service=recall)
         plugin.context = _FakeContext(service=api)
 
-        out = await plugin._get_livingmemory_memories("s1", limit=20)
+        out = await plugin._get_memory_items("s1", limit=20)
 
         self.assertEqual(len(out), 1)
         self.assertIn("喜欢喝乌龙茶", out[0])
@@ -157,15 +157,38 @@ class MemoryFormatTests(unittest.IsolatedAsyncioTestCase):
         recall = _FakeRecall(hits=[])
         plugin.context = _FakeContext(service=_FakeServiceAPI(service=recall))
 
-        await plugin._get_livingmemory_memories("s1", limit=99)
+        await plugin._get_memory_items("s1", limit=99)
         self.assertEqual(recall.calls[-1]["limit"], 20)
+
+    async def test_custom_memory_plugin_and_service(self):
+        plugin = make_plugin(
+            memory_grant="grant-1",
+            memory_plugin_id="someone/astrbot_plugin_other_memory",
+            memory_service_id="recall-v2",
+        )
+        recall = _FakeRecall(hits=[])
+        api = _FakeServiceAPI(service=recall)
+        plugin.context = _FakeContext(service=api)
+
+        await plugin._get_memory_items("s1", limit=5)
+
+        self.assertEqual(
+            api.calls,
+            [
+                {
+                    "plugin_id": "someone/astrbot_plugin_other_memory",
+                    "service_id": "recall-v2",
+                    "timeout": 0,
+                }
+            ],
+        )
 
     async def test_missing_grant_skips_service(self):
         plugin = make_plugin()
         api = _FakeServiceAPI(service=_FakeRecall())
         plugin.context = _FakeContext(service=api)
 
-        out = await plugin._get_livingmemory_memories("s1", limit=20)
+        out = await plugin._get_memory_items("s1", limit=20)
         self.assertEqual(out, [])
         self.assertEqual(api.calls, [])
 
@@ -174,7 +197,7 @@ class MemoryFormatTests(unittest.IsolatedAsyncioTestCase):
         api = _FakeServiceAPI(service=_FakeRecall())
         plugin.context = _FakeContext(service=api)
 
-        out = await plugin._get_livingmemory_memories("s1", limit=0)
+        out = await plugin._get_memory_items("s1", limit=0)
         self.assertEqual(out, [])
         self.assertEqual(api.calls, [])
 
@@ -183,7 +206,7 @@ class MemoryFormatTests(unittest.IsolatedAsyncioTestCase):
         plugin.context = _FakeContext(
             service=_FakeServiceAPI(error=RuntimeError("service unavailable"))
         )
-        out = await plugin._get_livingmemory_memories("s1", limit=20)
+        out = await plugin._get_memory_items("s1", limit=20)
         self.assertEqual(out, [])
 
     async def test_permission_error_is_swallowed(self):
@@ -193,7 +216,7 @@ class MemoryFormatTests(unittest.IsolatedAsyncioTestCase):
                 service=_FakeRecall(error=PermissionError("Conversation or persona is outside the grant"))
             )
         )
-        out = await plugin._get_livingmemory_memories("s1", limit=20)
+        out = await plugin._get_memory_items("s1", limit=20)
         self.assertEqual(out, [])
 
 
@@ -214,7 +237,7 @@ class GenerateIntentTests(unittest.IsolatedAsyncioTestCase):
             return []
 
         plugin._resolve_intent_provider_id = fake_resolve
-        plugin._get_livingmemory_memories = fake_memories
+        plugin._get_memory_items = fake_memories
         plugin.context = _FakeContext(outputs)
         return plugin
 

@@ -29,6 +29,38 @@
     "default": 0.5,
     "hint": "0 = 固定间隔；大于 0 时在『基准 ± 浮动』内随机等待，让搭话时间不规律，更像真人。"
   },
+  "scheduler_mode": {
+    "description": "调度模式",
+    "type": "string",
+    "default": "poisson",
+    "options": [
+      "poisson",
+      "interval"
+    ],
+    "labels": [
+      "随机刻（每会话独立随机等待，推荐）",
+      "固定轮询（旧逻辑，用于回滚对比）"
+    ],
+    "hint": "随机刻模式：每个会话有自己的随机等待时间，heat 会自动加权；固定轮询模式保留旧行为。只有单一会话时两种模式的差别只是等待时间更自然，不需要额外设置。"
+  },
+  "heat_enabled": {
+    "description": "活跃度加权（heat）",
+    "type": "bool",
+    "default": true,
+    "hint": "刚聊过更容易接话，长期沉默会降温，连续未回复会主动降速。只在随机刻模式下生效。"
+  },
+  "heat_half_life_hours": {
+    "description": "heat 衰减半衰期（小时）",
+    "type": "float",
+    "default": 6.0,
+    "hint": "距上次用户发言每过这么久，活跃度权重减半。0.5–24 之间比较合理。"
+  },
+  "stale_intent_cooldown_hours": {
+    "description": "上下文未变化时的导演冷却（小时）",
+    "type": "int",
+    "default": 6,
+    "hint": "用户没发新消息、记忆也没变化时，最多隔这么久再询问一次导演，避免重复烧 token。0 = 关闭脏检查。只在随机刻模式下生效。"
+  },
   "probability": {
     "description": "每轮触发概率（%）",
     "type": "int",
@@ -110,6 +142,18 @@
     "default": "",
     "secret": true,
     "hint": "在 LivingMemory 的「诊断 → 插件联动与 API」为本插件创建授权后，把仅显示一次的凭证填在这里。后台搭话需要「指定会话只读」模式，并绑定当前会话的完整 UMO（如 aiocqhttp:FriendMessage:123456789）和实际人格 ID。留空 = 不读取记忆。"
+  },
+  "memory_plugin_id": {
+    "description": "记忆插件 ID",
+    "type": "string",
+    "default": "lxfight/astrbot_plugin_livingmemory",
+    "hint": "默认 LivingMemory。接入其他记忆插件时填对方的 author/name（见其 metadata.yaml）。"
+  },
+  "memory_service_id": {
+    "description": "记忆服务 ID",
+    "type": "string",
+    "default": "memory-recall",
+    "hint": "默认 memory-recall。对方插件需提供同名服务契约（recent/search）。"
   },
   "intent_memory_limit": {
     "description": "导演参考的 LivingMemory 记忆条数",

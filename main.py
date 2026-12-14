@@ -10,10 +10,8 @@ astrbot_plugin_suijike —— 随机刻主动回复插件
 1. 事件缓存：用 `event_message_type(ALL, priority=-1)` 钩子缓存每个会话最近一次
    真实事件（`_last_events`）与平台信息（`_platform_cache`）。框架本身无法凭空
    发起消息，必须攒一个「模板事件」才能在搭话时合成。
-2. 调度器：`asyncio` 后台循环，每 `interval_hours ± interval_float_hours` 巡检一轮。
-   在允许时段内，对每个已知会话判定：
-       沉默时长 >= min_silence_minutes  且  概率命中  且  未达每日上限
-   → 触发一次搭话。每个会话每轮最多触发一次。
+2. 调度器：默认「随机刻」（Poisson）模式，每个会话独立等待、到期才处理，
+   heat 按最近活跃度与未回复次数加权；可切回旧的固定轮询模式。
 3. 意图导演：触发后先用一个轻量模型（默认当前会话主模型，可配置成 Flash）
    读最近对话与 LivingMemory 最近 N 条记忆（走 AstrBot 插件服务，需要授权凭证），
    给出 30 字以内的本次意图；失败或判断 SKIP 时本轮放弃，不再退回固定动机模板。
@@ -54,6 +52,7 @@ _DEFAULT_STATE: Dict[str, Any] = {
     "last_talk_ts": {},   # {session_id: epoch}  上次主动搭话时间
     "daily_count": {},    # {session_id: {"date": "YYYY-MM-DD", "count": n, "periods": [早,中,晚]}}
     "last_intents": {},   # {session_id: ["续聊：...", ...]} 最近生成的主动意图
+    "intent_seen": {},    # {session_id: {"user_ts": ..., "at": ...}} 脏检查：导演上次看到的状态
     "unanswered_count": {},  # {session_id: n} 用户未回复时连续主动搭话次数
 }
 
@@ -75,6 +74,7 @@ class SuijikeActiveReply(SchedulerMixin, IntentMixin, SenderMixin, TextMixin, St
         self._platform_cache: Dict[str, dict] = {}
         self._last_save = 0.0
         self._task: Optional[asyncio.Task] = None
+        self._next_tick: Dict[str, float] = {}  # 每会话下一次随机刻时间（内存，重启重抽）
 
         logger.info(
             f"[随机刻] 插件加载 | 启用={self._cfg_bool('enabled', False)} "
@@ -200,6 +200,8 @@ class SuijikeActiveReply(SchedulerMixin, IntentMixin, SenderMixin, TextMixin, St
 
             # 记录用户最后一次说话时间（仅真实消息）
             self.state.setdefault("last_user_ts", {})[session_id] = time.time()
+            # 新消息到达：让随机刻重新抽样，heat 立刻反映“刚聊过”
+            self._next_tick.pop(session_id, None)
             # 用户只要回了任意消息，未回复连发计数就清零
             self.state.setdefault("unanswered_count", {})[session_id] = 0
             self._save_state()

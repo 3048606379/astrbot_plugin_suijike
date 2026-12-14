@@ -126,4 +126,5 @@ def make_plugin(**config):
     plugin.state = {}
     plugin.context = None
     plugin._last_save = 0.0
+    plugin._next_tick = {}
     return plugin

@@ -153,5 +153,142 @@ class PlatformTests(unittest.TestCase):
         )
 
 
+class SchedulerModeTests(unittest.TestCase):
+    def test_default_is_poisson(self):
+        self.assertEqual(make_plugin()._scheduler_mode(), "poisson")
+
+    def test_interval_is_respected(self):
+        self.assertEqual(make_plugin(scheduler_mode="interval")._scheduler_mode(), "interval")
+
+    def test_invalid_falls_back_to_poisson(self):
+        self.assertEqual(make_plugin(scheduler_mode="weird")._scheduler_mode(), "poisson")
+
+
+class HeatTests(unittest.TestCase):
+    NOW = datetime(2026, 12, 10, 12, 0)
+
+    def test_disabled_returns_one(self):
+        plugin = make_plugin(heat_enabled=False)
+        self.assertEqual(plugin._heat("s", self.NOW), 1.0)
+
+    def test_recent_beats_stale(self):
+        plugin = make_plugin(heat_enabled=True, heat_half_life_hours=6)
+        plugin.state = {"last_user_ts": {"s": self.NOW.timestamp() - 600}}
+        recent = plugin._heat("s", self.NOW)
+        plugin.state = {"last_user_ts": {"s": self.NOW.timestamp() - 6 * 3600}}
+        stale = plugin._heat("s", self.NOW)
+        self.assertGreater(recent, stale)
+        self.assertGreaterEqual(stale, 0.25)
+
+    def test_unanswered_backoff_and_clamp(self):
+        plugin = make_plugin(heat_enabled=True, heat_half_life_hours=6)
+        plugin.state = {
+            "last_user_ts": {"s": self.NOW.timestamp()},
+            "unanswered_count": {"s": 0},
+        }
+        base = plugin._heat("s", self.NOW)
+        plugin.state["unanswered_count"]["s"] = 3
+        cooled = plugin._heat("s", self.NOW)
+        self.assertLess(cooled, base)
+        self.assertGreaterEqual(cooled, 0.25)
+
+    def test_never_exceeds_cap(self):
+        plugin = make_plugin(heat_enabled=True, heat_half_life_hours=6)
+        plugin.state = {"last_user_ts": {"s": self.NOW.timestamp()}}
+        self.assertLessEqual(plugin._heat("s", self.NOW), 3.0)
+
+
+class MeanWaitTests(unittest.TestCase):
+    def test_probability_is_folded_into_mean(self):
+        plugin = make_plugin(interval_hours=2, probability=15, heat_enabled=False)
+        self.assertAlmostEqual(
+            plugin._mean_wait_seconds("s", datetime.now()), 2 * 3600 / 0.15, places=3
+        )
+
+    def test_heat_shortens_wait(self):
+        plugin = make_plugin(interval_hours=2, probability=15, heat_half_life_hours=6)
+        now = datetime.now()
+        plugin.state = {"last_user_ts": {"s": now.timestamp()}}
+        hot = plugin._mean_wait_seconds("s", now)
+        plugin.state = {"last_user_ts": {"s": now.timestamp() - 24 * 3600}}
+        cold = plugin._mean_wait_seconds("s", now)
+        self.assertLess(hot, cold)
+
+    def test_zero_probability_is_infinite(self):
+        plugin = make_plugin(probability=0)
+        self.assertEqual(plugin._mean_wait_seconds("s", datetime.now()), float("inf"))
+
+    def test_draw_is_bounded_and_varies(self):
+        import random
+
+        plugin = make_plugin(interval_hours=2, probability=15, heat_enabled=False)
+        now = datetime.now()
+        random.seed(7)
+        draws = [plugin._draw_wait_seconds("s", now) for _ in range(6)]
+        self.assertTrue(all(d >= 60 for d in draws))
+        self.assertGreater(len(set(draws)), 1)
+
+
+class WindowStartTests(unittest.TestCase):
+    def test_before_start(self):
+        plugin = make_plugin(time_start="09:00", time_end="23:00")
+        wait = plugin._seconds_until_window_start(datetime(2026, 12, 10, 8, 0))
+        self.assertAlmostEqual(wait, 3600, delta=1)
+
+    def test_after_end_rolls_to_tomorrow(self):
+        plugin = make_plugin(time_start="09:00", time_end="23:00")
+        wait = plugin._seconds_until_window_start(datetime(2026, 12, 10, 23, 30))
+        self.assertAlmostEqual(wait, 9.5 * 3600, delta=1)
+
+
+class DirtyCheckTests(unittest.TestCase):
+    def test_same_context_is_skipped(self):
+        import time
+
+        plugin = make_plugin(stale_intent_cooldown_hours=6)
+        plugin.state = {
+            "last_user_ts": {"s": 100.0},
+            "intent_seen": {"s": {"user_ts": 100.0, "at": time.time()}},
+        }
+        self.assertFalse(plugin._director_should_run("s"))
+
+    def test_new_message_allows(self):
+        import time
+
+        plugin = make_plugin(stale_intent_cooldown_hours=6)
+        plugin.state = {
+            "last_user_ts": {"s": 200.0},
+            "intent_seen": {"s": {"user_ts": 100.0, "at": time.time()}},
+        }
+        self.assertTrue(plugin._director_should_run("s"))
+
+    def test_expired_cooldown_allows(self):
+        import time
+
+        plugin = make_plugin(stale_intent_cooldown_hours=6)
+        plugin.state = {
+            "last_user_ts": {"s": 100.0},
+            "intent_seen": {"s": {"user_ts": 100.0, "at": time.time() - 7 * 3600}},
+        }
+        self.assertTrue(plugin._director_should_run("s"))
+
+    def test_zero_cooldown_disables_check(self):
+        plugin = make_plugin(stale_intent_cooldown_hours=0)
+        self.assertTrue(plugin._director_should_run("s"))
+
+    def test_mark_seen_records_context(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            plugin = make_plugin()
+            plugin.data_dir = Path(tmp)
+            plugin.state = {"last_user_ts": {"s": 123.0}}
+            plugin._mark_director_seen("s")
+            entry = plugin.state["intent_seen"]["s"]
+            self.assertEqual(entry["user_ts"], 123.0)
+            self.assertIn("at", entry)
+
+
 if __name__ == "__main__":
     unittest.main()
